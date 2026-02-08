@@ -6,22 +6,39 @@ import { Col } from "reactstrap";
 // img 
 import authOverlay from "../../assets/images/bg-login.png";
 
+import PublicMapMenu from "./PublicMapMenu";
+
 const CarouselPage = () => {
   return (
     <React.Fragment>
       <Col xl={9}>
-        <div className="auth-full-bg pt-lg-5 p-4">
+        <div className="auth-full-bg pt-lg-5 p-4 position-relative">
           <div className="w-100">
             <div
               className="bg-overlay"
               style={{
-                backgroundImage: `url(${authOverlay})`,
-                backgroundRepeat: "no-repeat",
-                backgroundPosition: "center",
-                backgroundSize: "contain", // jaga gambar proporsional dan tidak memenuhi layar
-                backgroundColor: "rgba(0,0,0,0.25)" // beri kontras ringan di pinggir
+                //backgroundImage: `url(${authOverlay})`,
+                //backgroundRepeat: "no-repeat",
+                //backgroundPosition: "center",
+                //backgroundSize: "contain", // jaga gambar proporsional dan tidak memenuhi layar
+                backgroundColor: "rgba(0,0,0,0.25)", // beri kontras ringan di pinggir
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: '100%'
               }}
-            ></div>
+            >
+              {/* Public Map Menu Floating */}
+              <PublicMapMenu />
+              
+              <iframe
+                  src="/map-login"
+                  title="Full Map View"
+                  style={{ width: '100%', height: '100%', border: 0 }}
+                  allowFullScreen
+                ></iframe>
+            </div>
             <div className="d-flex h-100 flex-column">
               <div className="p-4 mt-auto">
                 <div className="row justify-content-center">
@@ -34,59 +51,10 @@ const CarouselPage = () => {
                       </h4> */}
                       <div dir="ltr">
                         {/* <Carousel className="owl-carousel owl-theme auth-review-carousel slider_css" id="auth-review-carousel"
-                          showThumbs={false}> */}
-                        {/* <div>
-                            <div className="item">
-                              <div className="pb-5 pt-3">
-                                <p className="font-size-16 mb-4">
-                                  &quot;Fantastic theme with a ton of options. If
-                                  you just want the HTML to integrate with your
-                                  project, then this is the package. You can
-                                  find the files in the &apos;dist&lsquo; folder...no need
-                                  to install git and all the other stuff the
-                                  documentation talks about. &ldquo;
-                                </p>
-
-                                <div>
-                                  <h4 className="font-size-16 text-primary">
-                                    Abs1981
-                                  </h4>
-                                  <p className="font-size-14 mb-0">
-                                    - Skote User
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-                          </div> */}
-                        {/* <div>
-                            <div className="item">
-                              <div className="pb-5 pt-3">
-                                <p className="font-size-16 mb-4">
-                                  &quot;If Every Vendor on Envato are as supportive
-                                  as Themesbrand, Development with be a nice
-                                  experience. You guys are Wonderful. Keep us
-                                  the good work. &ldquo;
-                                </p>
-
-                                <div>
-                                  <h4 className="font-size-16 text-primary">
-                                    Abs1981
-                                  </h4>
-                                  <p className="font-size-14 mb-0">
-                                    - Skote User
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-                          </div> */}
+                          showThumbs={false}> */}                                                
                         {/* </Carousel> */}
                         {/* berikan informasi nama sistem disini berwarna putih "Sistem Informasi Manajemen Rambu Bencana BNPB" */}
-                        <h4 className="mb-3" style={{ color: 'white' }}>
-                          <span>Sistem Informasi Manajemen Rambu Bencana</span>
-                          <br />
-                          {/* Berikan style font warna orang sesuai logo bnpb. Untuk kata "Badan Nasional Penanggulangan Bencana" */}
-                          <span style={{ color: '#f08300' }}>Badan Nasional Penanggulangan Bencana</span>
-                        </h4>
+                        
                       </div>
                     </div>
                   </div>
