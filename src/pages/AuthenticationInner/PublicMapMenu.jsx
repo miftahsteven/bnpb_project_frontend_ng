@@ -42,9 +42,10 @@ const PublicMapMenu = () => {
   const fetchPublicData = async () => {
     try {
       // API Key is required for public access
+      const apiKey = import.meta.env.VITE_PUBLIC_API_KEY || '';
       const res = await fetch(publicApiUrl, {
         headers: {
-          'x-api-key': 'bnpb-open-data-2025' // Using standard key as requested
+          'x-api-key': apiKey
         }
       });
       if (!res.ok) throw new Error('Gagal mengambil data');
@@ -195,8 +196,9 @@ const PublicMapMenu = () => {
       let url = `${baseUrl}/rambu/count?provinsi_id=${provId}`;
       if (cityId) url += `&city_id=${cityId}`;
       
+      const apiKey = import.meta.env.VITE_PUBLIC_API_KEY || '';
       const res = await fetch(url, {
-        headers: { 'x-api-key': 'bnpb-open-data-2025' }
+        headers: { 'x-api-key': apiKey }
       });
       
       // Handle rate limiting
@@ -229,8 +231,9 @@ const PublicMapMenu = () => {
       let url = `${publicApiUrl}/rambu-excel?provinsi_id=${provId}`;
       if (cityId) url += `&city_id=${cityId}`;
       
+      const apiKey = import.meta.env.VITE_PUBLIC_API_KEY || '';
       const res = await fetch(url, {
-        headers: { 'x-api-key': 'bnpb-open-data-2025' }
+        headers: { 'x-api-key': apiKey }
       });
       const result = await res.json();
       const data = result.data || [];
@@ -644,9 +647,9 @@ const ApiTabs = ({ publicApiUrl, toggleRegistrationModal }) => {
                 <TabPane tabId="1">
                     <ApiDocSection 
                         method="GET"
-                        url={`${baseUrl}/public/rambu`}
+                        url={`${baseUrl}/rambu`}
                         description="Mengambil data sebaran rambu bencana dengan filter opsional."
-                        headers={[{key: 'x-api-key', value: 'bnpb-open-data-2025', desc: 'Secure Key (Wajib)'}]}
+                        headers={[{key: 'x-api-key', value: import.meta.env.VITE_PUBLIC_API_KEY || 'your_api_key_here', desc: 'Secure Key (Wajib)'}]}
                         params={[
                             { name: 'provinsi_id', type: 'integer', desc: 'Filter berdasarkan ID Provinsi' },
                             { name: 'city_id', type: 'integer', desc: 'Filter berdasarkan ID Kota/Kabupaten' },
@@ -678,9 +681,9 @@ const ApiTabs = ({ publicApiUrl, toggleRegistrationModal }) => {
                 <TabPane tabId="2">
                      <ApiDocSection 
                         method="GET"
-                        url={`${baseUrl}/public/provinces`}
+                        url={`${baseUrl}/provinces`}
                         description="Mengambil daftar seluruh provinsi di Indonesia."
-                        headers={[{key: 'x-api-key', value: 'bnpb-open-data-2025', desc: 'Secure Key (Wajib)'}]}
+                        headers={[{key: 'x-api-key', value: import.meta.env.VITE_PUBLIC_API_KEY || 'your_api_key_here', desc: 'Secure Key (Wajib)'}]}
                         params={[]}
                         toggleRegistrationModal={toggleRegistrationModal}
                         exampleResponse={`{
@@ -702,9 +705,9 @@ const ApiTabs = ({ publicApiUrl, toggleRegistrationModal }) => {
                 <TabPane tabId="3">
                     <ApiDocSection 
                         method="GET"
-                        url={`${baseUrl}/public/cities`}
+                        url={`${baseUrl}/cities`}
                         description="Mengambil daftar kota/kabupaten berdasarkan provinsi."
-                        headers={[{key: 'x-api-key', value: 'bnpb-open-data-2025', desc: 'Secure Key (Wajib)'}]}
+                        headers={[{key: 'x-api-key', value: import.meta.env.VITE_PUBLIC_API_KEY || 'your_api_key_here', desc: 'Secure Key (Wajib)'}]}
                         params={[
                             { name: 'prov_id', type: 'integer', required: true, desc: 'ID Provinsi (Wajib)' }
                         ]}
@@ -778,7 +781,7 @@ const ApiDocSection = ({ method, url, description, params = [], headers = [], ex
                                         <td><code>{h.key}</code></td>
                                         <td>
                                             <div className="d-flex align-items-center justify-content-between">
-                                                <code className="text-muted">{h.value}</code>
+                                                {/* <code className="text-muted">{h.value}</code> */}
                                                 {h.key === 'x-api-key' && toggleRegistrationModal && (
                                                     <div 
                                                         className="d-flex align-items-center gap-1 text-primary" 
@@ -786,9 +789,10 @@ const ApiDocSection = ({ method, url, description, params = [], headers = [], ex
                                                         onClick={toggleRegistrationModal}
                                                     >
                                                         <UserPlus size={14} />
-                                                        <span>key terdaftar</span>
+                                                        <span>key terdaftar*</span>                                                        
                                                     </div>
                                                 )}
+                                                <span className="text-muted">Klik Untuk Registrasi</span>
                                             </div>
                                         </td>
                                         <td>{h.desc}</td>

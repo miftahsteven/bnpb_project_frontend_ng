@@ -35,7 +35,12 @@ const useUser = () => {
             'Authorization': `Bearer ${token}`
           }
         });
-        if (!response.ok) throw new Error('Failed to fetch users data');
+        if (!response.ok) {
+          if (response.status === 403) {
+            throw new Error('FORBIDDEN');
+          }
+          throw new Error('Failed to fetch users data');
+        }
         
         const result = await response.json();
         setUsers(result.data || []);
@@ -46,7 +51,11 @@ const useUser = () => {
           total: result.total || (result.data ? result.data.length : 0)
         }));
       } catch (err) {
-        setError(err.message);
+        if (err.message === 'FORBIDDEN') {
+            setError('FORBIDDEN');
+        } else {
+            setError(err.message);
+        }
       } finally {
         setLoading(false);
       }
@@ -84,7 +93,10 @@ const useUser = () => {
         },
         body: JSON.stringify(userData),
       });
-      if (!response.ok) throw new Error('Failed to create user');
+      if (!response.ok) {
+        if (response.status === 403) throw new Error('Anda tidak memiliki akses (Superadmin/Manager) untuk melakukan ini.');
+        throw new Error('Failed to create user');
+      }
       const result = await response.json();
       await fetchUsers();
       return result;
@@ -107,7 +119,10 @@ const useUser = () => {
         },
         body: JSON.stringify(userData),
       });
-      if (!response.ok) throw new Error('Failed to update user');
+      if (!response.ok) {
+        if (response.status === 403) throw new Error('Anda tidak memiliki akses (Superadmin/Manager) untuk melakukan ini.');
+        throw new Error('Failed to update user');
+      }
       const result = await response.json();
       await fetchUsers();
       return result;
@@ -128,10 +143,35 @@ const useUser = () => {
           Authorization: `Bearer ${token}`,          
         },
       });
-      if (!response.ok) throw new Error('Failed to delete user');
+      if (!response.ok) {
+        if (response.status === 403) throw new Error('Anda tidak memiliki akses (Superadmin/Manager) untuk melakukan ini.');
+        throw new Error('Failed to delete user');
+      }
       await fetchUsers();
     } catch (err) {
       setError(err.message || 'Failed to delete user');
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resetUserMfa = async (id) => {
+    setLoading(true);
+    try {
+      const response = await fetch(`${BASE_URL}/users-crud/${id}/reset-mfa`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (!response.ok) {
+        if (response.status === 403) throw new Error('Anda tidak memiliki akses (Superadmin) untuk melakukan ini.');
+        throw new Error('Gagal mereset MFA untuk pengguna ini.');
+      }
+      return await response.json();
+    } catch (err) {
+      setError(err.message || 'Gagal mereset MFA.');
       throw err;
     } finally {
       setLoading(false);
@@ -170,6 +210,7 @@ const useUser = () => {
     createUser,
     updateUser,
     deleteUser,
+    resetUserMfa,
     fetchSatuanKerja,
     satuanKerja,
     pagination,

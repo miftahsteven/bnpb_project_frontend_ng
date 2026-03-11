@@ -258,9 +258,20 @@ export default function FullMap() {
     
         async function refreshRambu() {
             try {
-                const url = apiUrl('rambu'); // pastikan .env: VITE_APP_DATABASEURL=http://localhost:8044/api
+                // Gunakan endpoint dashboard (semua status) dengan Bearer token
+                const url = apiUrl('rambu-all-dashboard');
                 console.debug('[FullMap] fetch rambu =>', url);
-                const res = await fetch(url, { headers: { 'cache-control': 'no-cache' } });
+
+                const authData = JSON.parse(localStorage.getItem('auth') || '{}');
+                const token = authData?.token || '';
+
+                const res = await fetch(url, {
+                    headers: {
+                        'cache-control': 'no-cache',
+                        'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || '',
+                        'Authorization': `Bearer ${token}`,
+                    }
+                });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const body = await res.json();
                 console.debug('[FullMap] rambu resp:', body);
@@ -417,13 +428,22 @@ export default function FullMap() {
 
         setIsFiltered(params.toString().length > 0);
 
-        let url = params.toString() ? apiUrl(`rambu?${params}`) : apiUrl('rambu');
+        // Gunakan endpoint dashboard dengan Bearer token
+        const authData = JSON.parse(localStorage.getItem('auth') || '{}');
+        const bearerToken = authData?.token || '';
+        const dashboardHeaders = {
+            'cache-control': 'no-cache',
+            'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || '',
+            'Authorization': `Bearer ${bearerToken}`,
+        };
+
+        let url = params.toString() ? apiUrl(`rambu-all-dashboard?${params}`) : apiUrl('rambu-all-dashboard');
         console.debug('[Filter] apply =>', { categoryId, provId, cityId, districtId, subdistrictId, url });
 
         // Fetch dengan fallback key kategori bila perlu
         let body;
         try {
-            const res = await fetch(url, { headers: { 'cache-control': 'no-cache' } });
+            const res = await fetch(url, { headers: dashboardHeaders });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             body = await res.json();
         } catch (e) {
@@ -441,10 +461,10 @@ export default function FullMap() {
             const alt = new URLSearchParams(params);
             alt.delete('category_id');
             alt.set('category', String(categoryId)); // fallback key
-            const altUrl = apiUrl(`rambu?${alt.toString()}`);
+            const altUrl = apiUrl(`rambu-all-dashboard?${alt.toString()}`);
             console.debug('[Filter] retry with alt category key =>', altUrl);
             try {
-                const res2 = await fetch(altUrl, { headers: { 'cache-control': 'no-cache' } });
+                const res2 = await fetch(altUrl, { headers: dashboardHeaders });
                 if (res2.ok) {
                     const b2 = await res2.json();
                     points = Array.isArray(b2) ? b2 : (b2?.data ?? []);
@@ -493,7 +513,7 @@ export default function FullMap() {
             let geom = provGeom;
             if (!geom) {
                 try {
-                    const gRes = await fetch(apiUrl(`locations/province-geojson?prov_id=${provId}`), { headers: { 'cache-control': 'no-cache' } });
+                    const gRes = await fetch(apiUrl(`locations/province-geojson?prov_id=${provId}`), { headers: { 'cache-control': 'no-cache', 'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || '', 'Authorization': `Bearer ${bearerToken}` } });
                     if (gRes.ok) {
                         const gText = await gRes.text();
                         try { geom = JSON.parse(gText); } catch { geom = null; }
@@ -566,7 +586,11 @@ export default function FullMap() {
             };
             const res = await fetch(apiUrl('rambu-simulasi'), {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { 
+                    'content-type': 'application/json',
+                    'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || '',
+                    'Authorization': `Bearer ${JSON.parse(localStorage.getItem('auth') || '{}')?.token || ''}`
+                },
                 body: JSON.stringify(payload),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);

@@ -1,12 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiUrl } from '../lib/env';
 
-// Util fetch dengan abort
+// Util fetch dengan abort + smart auth header:
+// - Jika user sudah login (ada token di localStorage), gunakan Bearer token (dashboard context)
+// - Jika tidak ada token (publik / halaman login map), gunakan x-api-key
+const PUBLIC_API_KEY = import.meta.env.VITE_PUBLIC_API_KEY || '';
+
+function getAuthHeaders() {
+    const defaultHeaders = { 'x-api-key': PUBLIC_API_KEY };
+    try {
+        const auth = JSON.parse(localStorage.getItem('auth') || '{}');
+        if (auth?.token) {
+            return { ...defaultHeaders, 'Authorization': `Bearer ${auth.token}` };
+        }
+    } catch { /* ignore */ }
+    return defaultHeaders;
+}
+
 async function fetchJSON(url, signal) {
-    const res = await fetch(url, { signal, headers: { 'cache-control': 'no-cache' } });
+    const res = await fetch(url, {
+        signal,
+        headers: {
+            'cache-control': 'no-cache',
+            ...getAuthHeaders(),
+        },
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
 }
+
+
 
 // Normalisasi opsi: { value, label }
 function toOptions(list, idKeyCandidates = ['id', 'code', 'value'], labelKeyCandidates = ['name', 'nama', 'label']) {

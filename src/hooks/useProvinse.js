@@ -26,7 +26,12 @@ export default function useProvinse() {
         setError("");
 
         try {
-            const res = await api.get('/locations/provinces', { signal: abortRef.current.signal });
+            const apiKey = import.meta.env.VITE_PUBLIC_API_KEY || '';
+            const res = await api.get('/locations/provinces', {
+                signal: abortRef.current.signal,
+                headers: { 'x-api-key': apiKey },
+            });
+
             const data = res.data;
 
             // Normalisasi: pastikan array

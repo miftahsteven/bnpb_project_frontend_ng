@@ -336,7 +336,16 @@ export default function FullMapLogin() {
             try {
                 const url = apiUrl('rambu'); // pastikan .env: VITE_APP_DATABASEURL=http://localhost:8044/api
                 console.debug('[FullMap] fetch rambu =>', url);
-                const res = await fetch(url, { headers: { 'cache-control': 'no-cache' } });
+                
+                // Get API Key
+                const token = import.meta.env.VITE_PUBLIC_API_KEY;
+
+                const res = await fetch(url, { 
+                    headers: { 
+                        'cache-control': 'no-cache',
+                        'x-api-key': token
+                    } 
+                });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const body = await res.json();
                 console.debug('[FullMap] rambu resp:', body);
@@ -509,8 +518,17 @@ export default function FullMapLogin() {
 
         // Fetch dengan fallback key kategori bila perlu
         let body;
+        
+        // Get API Key
+        const token = import.meta.env.VITE_PUBLIC_API_KEY;
+
         try {
-            const res = await fetch(url, { headers: { 'cache-control': 'no-cache' } });
+            const res = await fetch(url, { 
+                headers: { 
+                    'cache-control': 'no-cache',
+                    'x-api-key': token
+                } 
+            });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             body = await res.json();
         } catch (e) {
@@ -530,8 +548,17 @@ export default function FullMapLogin() {
             alt.set('category', String(categoryId)); // fallback key
             const altUrl = apiUrl(`rambu?${alt.toString()}`);
             console.debug('[Filter] retry with alt category key =>', altUrl);
+            
+            // Get API Key
+            const token = import.meta.env.VITE_PUBLIC_API_KEY;
+
             try {
-                const res2 = await fetch(altUrl, { headers: { 'cache-control': 'no-cache' } });
+                const res2 = await fetch(altUrl, { 
+                    headers: { 
+                        'cache-control': 'no-cache',
+                        'x-api-key': token
+                    } 
+                });
                 if (res2.ok) {
                     const b2 = await res2.json();
                     points = Array.isArray(b2) ? b2 : (b2?.data ?? []);
@@ -572,7 +599,7 @@ export default function FullMapLogin() {
             let geom = provGeom;
             if (!geom) {
                 try {
-                    const gRes = await fetch(apiUrl(`locations/province-geojson?prov_id=${provId}`), { headers: { 'cache-control': 'no-cache' } });
+                    const gRes = await fetch(apiUrl(`locations/province-geojson?prov_id=${provId}`), { headers: { 'cache-control': 'no-cache', 'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || '' } });
                     if (gRes.ok) {
                         const gText = await gRes.text();
                         try { geom = JSON.parse(gText); } catch { geom = null; }
@@ -643,9 +670,14 @@ export default function FullMapLogin() {
                 district_id: simGeo?.district_id ?? null,
                 subdistrict_id: simGeo?.subdistrict_id ?? null,
             };
+            
+            const token = import.meta.env.VITE_PUBLIC_API_KEY;
             const res = await fetch(apiUrl('rambu-simulasi'), {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { 
+                    'content-type': 'application/json',
+                    'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || ''
+                },
                 body: JSON.stringify(payload),
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -991,7 +1023,7 @@ export default function FullMapLogin() {
                         </div>
                     </div>
                     {/* Row: Status (full width, compact) */}
-                    <div style={{ marginBottom: 8 }}>
+                    {/* <div style={{ marginBottom: 8 }}>
                         <label style={{ display: "block", fontSize: 11, color: "#475569", marginBottom: 4 }}>Status</label>
                         <select
                             value={status ?? ""}
@@ -1001,13 +1033,13 @@ export default function FullMapLogin() {
                             }}
                             style={{ width: "100%", padding: 6, fontSize: 12, borderRadius: 6, border: "1px solid #cbd5e1", height: 32 }}
                         >
-                            <option value="">{/* -- Semua Status -- */}-- Semua Status --</option>
+                            <option value="">-- Semua Status --</option>
                             <option value="draft">Draft</option>
                             <option value="published">Published</option>
                             <option value="rusak">Rusak</option>
                             <option value="hilang">Hilang</option>
                         </select>
-                    </div>
+                    </div> */}
 
                     {/* Tombol Apply Filter */}
                     <div style={{ display: "flex", gap: 8 }}>

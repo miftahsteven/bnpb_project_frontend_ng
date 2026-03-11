@@ -77,19 +77,29 @@ const Simulation = () => {
     // Fetch Rambu Data directly (FullMap style)
     const refreshRambu = async () => {
         try {
-             const url = apiUrl('rambu');
-             const res = await fetch(url, { headers: { 'cache-control': 'no-cache' } });
+             const url = apiUrl('rambu?status=simulation');
+             const authData = JSON.parse(localStorage.getItem('auth') || '{}');
+             const token = authData?.token || '';
+
+             const res = await fetch(url, { 
+                 headers: { 
+                     'cache-control': 'no-cache',
+                     'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || '',
+                     'Authorization': `Bearer ${token}`
+                 } 
+             });
              if (!res.ok) throw new Error(`HTTP ${res.status}`);
              const body = await res.json();
              
-             const points = Array.isArray(body) ? body : (body?.data ?? []);
+             let points = Array.isArray(body) ? body : (body?.data ?? []);
+             points = points.filter(p => p.status === 'simulation');
              const features = points.map((p) => {
                 const lon = typeof p?.lon === 'number' ? p.lon : (typeof p?.lng === 'number' ? p.lng : null);
                 const lat = typeof p?.lat === 'number' ? p.lat : null;
                 if (lon == null || lat == null) return null;
                 
-                // Check isSimulation from RambuProps or root
-                const isSim = p.RambuProps?.[0]?.isSimulation === 1 || p.RambuProps?.[0]?.isSimulation === true;
+                // Check isSimulation from status, RambuProps or root
+                const isSim = p.status === 'simulation' || p.RambuProps?.[0]?.isSimulation === 1 || p.RambuProps?.[0]?.isSimulation === true;
 
                 return {
                     type: "Feature",
@@ -419,6 +429,7 @@ const Simulation = () => {
             Object.keys(addForm).forEach(key => {
                 if (addForm[key] !== undefined && addForm[key] !== null) formData.append(key, addForm[key]);
             });
+            formData.append('status', 'simulation');
             if (addFiles[0]) formData.append('photo_gps', addFiles[0].file);
             addFiles.slice(1).forEach((f, i) => formData.append(`photo_additional_${i+1}`, f.file));
 

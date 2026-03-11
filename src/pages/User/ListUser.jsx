@@ -7,16 +7,16 @@ import {
 } from 'antd';
 import { 
   PlusOutlined, EditOutlined, 
-  DeleteOutlined, EyeOutlined, ExclamationCircleOutlined, CloseOutlined
+  DeleteOutlined, EyeOutlined, ExclamationCircleOutlined, CloseOutlined, UnlockOutlined
 } from '@ant-design/icons';
-import { Modal, ModalHeader, ModalBody, ModalFooter, Label, Input, Row, Col } from 'reactstrap';
+import { Modal, ModalHeader, ModalBody, ModalFooter, Label, Input, Row, Col, Alert } from 'reactstrap';
 import TableContainer from '../../components/Common/TableContainer';
 import Breadcrumbs from '../../components/Common/Breadcrumb';
 
 const { Title } = Typography;
 
 const ListUser = () => {
-  const { users: rawData, loading, createUser, updateUser, deleteUser, fetchUsers, getUser, error, fetchSatuanKerja, satuanKerja, pagination, setPagination } = useUser();
+  const { users: rawData, loading, createUser, updateUser, deleteUser, resetUserMfa, fetchUsers, getUser, error, fetchSatuanKerja, satuanKerja, pagination, setPagination } = useUser();
   
   const data = useMemo(() => {
           return rawData || [];
@@ -159,6 +159,16 @@ const ListUser = () => {
   const handleDelete = async (id) => {
     await deleteUser(id);
   };
+
+  const handleResetMFA = async (id) => {
+    try {
+      const res = await resetUserMfa(id);
+      alert(res.message || "MFA berhasil direset.");
+    } catch (e) {
+      console.error(e);
+      alert("Gagal mereset MFA. " + (e.message || ""));
+    }
+  };
   
   const handleAddSubmit = async () => {
     setIsSubmitting(true);
@@ -231,6 +241,20 @@ const ListUser = () => {
             <Space size="middle">
               <Button icon={<EyeOutlined />} onClick={() => handleOpenDetail(record)} />
               <Button icon={<EditOutlined />} onClick={() => handleOpenEdit(record)} />
+              {record.twoFactorSecret ? (
+                <Popconfirm
+                  title="Reset MFA"
+                  description="Kunci Secret MFA user ini akan dicabut. Lanjutkan?"
+                  onConfirm={() => handleResetMFA(record.id)}
+                  okText="Ya, Reset"
+                  cancelText="Batal"
+                  icon={<UnlockOutlined style={{ color: 'orange' }} />}
+                >
+                  <Button icon={<UnlockOutlined />} title="Reset MFA" />
+                </Popconfirm>
+              ) : (
+                <Button disabled icon={<UnlockOutlined />} title="MFA Belum Aktif" />
+              )}
               <Popconfirm
                 title="Hapus User"
                 description="Data akan hilang permanen. Apakah anda yakin?"
@@ -255,6 +279,13 @@ const ListUser = () => {
     <div className="page-content">
     <div className='container-fluid'>
        <Breadcrumbs title="User" breadcrumbItem="Daftar User" />
+
+       {error === 'FORBIDDEN' && (
+         <Alert color="danger" className="text-center fw-bold">
+           Akses Ditolak: Anda tidak memiliki wewenang (Superadmin/Manager) untuk melihat atau mengelola daftar user.
+         </Alert>
+       )}
+
       <Card>
         <TableContainer
           columns={columns}

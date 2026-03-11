@@ -1,15 +1,14 @@
 import React, { useState, useEffect } from "react";
-import ReCAPTCHA from "react-google-recaptcha";
 import { useDispatch } from "react-redux";
 import { Link } from "react-router-dom";
 import { layoutWidthTypes } from "../../constants/layout";
 import { CHANGE_LAYOUT_WIDTH } from "../../store/layout/actionTypes";
-import { Col, Container, Form, Row, Input, Label, FormFeedback } from "reactstrap";
+import { Col, Container, Form, Row, Input, Label, FormFeedback, Modal, ModalHeader, ModalBody, ModalFooter, Button } from "reactstrap";
 
 // Formik validation
 import * as Yup from "yup";
 import { useFormik } from "formik";
-import { login } from "../../api/auth";
+import { login, verifyMfaSetup } from "../../api/auth";
 
 // import images
 //import logoDark from "../../assets/images/logo_BNPB.png";
@@ -19,8 +18,9 @@ import CarouselPage from "./CarouselPage";
 const Login2 = () => {
   const [passwordShow, setPasswordShow] = useState(false);
   const [error, setError] = useState("");
-  const [captchaVal, setCaptchaVal] = useState(null);
-  const [captchaError, setCaptchaError] = useState("");
+  const [setupMfaData, setSetupMfaData] = useState(null);
+  const [setupOtpCode, setSetupOtpCode] = useState("");
+  const [setupError, setSetupError] = useState("");
 
   //meta title
   document.title = "Login | Manajemen Rambu Bencana BNPB";
@@ -38,40 +38,57 @@ const Login2 = () => {
     initialValues: {
       username: '',
       password: '',
+      otp_code: '',
     },
     validationSchema: Yup.object({
       username: Yup.string().required("Username harus di isi"),
       password: Yup.string().required("Kata Sandi harus di isi"),
+      otp_code: Yup.string().matches(/^([0-9]{6})?$/, "Kode OTP harus berupa 6 angka valid bila diisi"),
     }),
     onSubmit: async (values) => {
       //alert(JSON.stringify(values, null, 2));
       setError("");
-      setCaptchaError("");
-      
-      if (!captchaVal) {
-          setCaptchaError("Silahkan centang captcha terlebih dahulu.");
-          return;
-      }
 
       try {
         const res = await login(values);
+        
+        if (res.requires_setup) {
+           setSetupMfaData({ secret: res.secret, qrcode: res.qrcode });
+           return;
+        }
+
         // simpan token & user ke localStorage
         localStorage.setItem('auth', JSON.stringify({
           token: res.token,
-          name: res.name,
-          username: res.username,
-          user_id: res.id,
-          satker_id: res.satker_id ?? null,
-          satker_name: res.satker_name ?? null,
-          role: res.role ?? null,
         }));
         // redirect ke halaman utama (ubah jika perlu)
         window.location.href = '/dashboard-fullmap';
-      } catch (e) {
-        setError("Login gagal. Periksa username/kata sandi.");
+      } catch (err) {
+        // Backend returns custom error object like { error: "Sudah 3x login salah, ..." }
+        const msg = err?.response?.data?.error || err?.response?.data?.message || err.message || "Login gagal. Periksa username/kata sandi.";
+        setError(msg);
       }
     }
   });
+
+  const handleVerifySetup = async () => {
+      setSetupError("");
+      try {
+         const payload = {
+            username: validation.values.username,
+            password: validation.values.password,
+            secret: setupMfaData.secret,
+            otp_code: setupOtpCode
+         };
+         const res = await verifyMfaSetup(payload);
+         localStorage.setItem('auth', JSON.stringify({ token: res.token }));
+         window.location.href = '/dashboard-fullmap';
+      } catch (err) {
+         const msg = err?.response?.data?.error || err?.response?.data?.message || err.message || "Gagal verifikasi OTP.";
+         setSetupError(msg);
+      }
+  };
+
   return (
     <React.Fragment>
       <div>
@@ -164,20 +181,48 @@ const Login2 = () => {
                             ) : null}
                           </div>
 
-                          <div className="mt-3 mb-3">
-                              <ReCAPTCHA
-                                sitekey={import.meta.env.VITE_APP_RECAPTCHA_SITE_KEY || "6Ldl_zgsAAAAAPKxTPBX5i2eDc3eetMZRvBXSfx-"}
-                                onChange={(val) => setCaptchaVal(val)}
-                              />
-                              {captchaError && <div className="text-danger mt-1">{captchaError}</div>}
+                          <div className="mb-3">
+                            <div className="d-flex justify-content-between">
+                              <Label className="form-label">Google Authenticator OTP (Jika Aktif)</Label>
+                              <a 
+                                href="#" 
+                                className="font-size-13 text-primary text-decoration-underline" 
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  if (!validation.values.username || !validation.values.password) {
+                                      setError("Isi Username dan Kata Sandi Anda terlebih dahulu lalu klik tautan ini.");
+                                      return;
+                                  }
+                                  validation.setFieldValue("otp_code", "");
+                                  setTimeout(() => validation.submitForm(), 0);
+                                }}
+                              >
+                                Request Key
+                              </a>
+                            </div>
+                            <Input
+                              name="otp_code"
+                              className="form-control"
+                              placeholder="6 Digit Angka (Opsional bila belum setup)"
+                              type="text"
+                              maxLength={6}
+                              onChange={validation.handleChange}
+                              onBlur={validation.handleBlur}
+                              value={validation.values.otp_code || ""}
+                              invalid={
+                                validation.touched.otp_code && validation.errors.otp_code ? true : false
+                              }
+                            />
+                            {validation.touched.otp_code && validation.errors.otp_code ? (
+                              <FormFeedback type="invalid">{validation.errors.otp_code}</FormFeedback>
+                            ) : null}
+                            <small className="text-muted">Isikan hanya bila akun Anda diwajibkan menggunakan MFA Google Authenticator. Jika belum punya Key, klik "Request Key".</small>
                           </div>
 
                           <div className="mt-3 d-grid">
                             <button
                               className="btn btn-primary btn-block"
                               type="submit"
-                              disabled={!captchaVal}
-                              style={{ cursor: !captchaVal ? 'not-allowed' : 'pointer', opacity: !captchaVal ? 0.6 : 1 }}
                             >
                               Masuk
                             </button>
@@ -236,7 +281,7 @@ const Login2 = () => {
                       <p className="mb-0">
                         © {new Date().getFullYear()} MRB BNPB developed with{" "}
                         <i className="mdi mdi-heart text-danger"></i> <br />by
-                        MSCODX
+                        BNPB MITIGASI BENCANA
                       </p>
                     </div>
                   </div>
@@ -246,6 +291,35 @@ const Login2 = () => {
           </Row>
         </Container>
       </div>
+
+      {/* MODAL SETUP MFA */}
+      <Modal isOpen={!!setupMfaData} backdrop="static" keyboard={false}>
+        <ModalHeader toggle={() => setSetupMfaData(null)}>Setup Google Authenticator Pertama Kali</ModalHeader>
+        <ModalBody className="text-center">
+            <p>Akun ini belum memiliki koneksi Authenticator. Silahkan tambahkan via QR Code berikut ke <b>Google Authenticator</b> Anda:</p>
+            {setupMfaData?.qrcode && <img src={setupMfaData.qrcode} alt="QR Code" className="img-fluid mb-3" style={{ border: '2px solid #ccc', borderRadius: '8px' }} />}
+            <p className="text-muted small">Secret Key: <strong>{setupMfaData?.secret}</strong></p>
+            
+            <hr />
+            {setupError && <div className="alert alert-danger">{setupError}</div>}
+            
+            <Label>Masukkan 6 Digit Angka dari Aplikasi:</Label>
+            <Input 
+               type="text" 
+               maxLength={6} 
+               value={setupOtpCode} 
+               onChange={e => setSetupOtpCode(e.target.value)} 
+               placeholder="123456" 
+               className="form-control text-center" 
+               style={{ fontSize: '1.5rem', letterSpacing: '0.5rem' }}
+            />
+        </ModalBody>
+        <ModalFooter>
+           <Button color="secondary" onClick={() => setSetupMfaData(null)}>Batal</Button>
+           <Button color="primary" onClick={handleVerifySetup} disabled={setupOtpCode.length < 6}>Verifikasi & Masuk</Button>
+        </ModalFooter>
+      </Modal>
+
     </React.Fragment>
   );
 };

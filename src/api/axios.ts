@@ -7,16 +7,21 @@ const api = axios.create({
     baseURL,
 });
 
-// sisipkan Authorization dari localStorage
+const PUBLIC_API_KEY = import.meta.env.VITE_PUBLIC_API_KEY || '';
+
+// sisipkan Authorization dari localStorage dan selalu inject x-api-key
 api.interceptors.request.use((config) => {
+    config.headers = config.headers instanceof AxiosHeaders ? config.headers : new AxiosHeaders(config.headers);
+    
+    // Always attach the x-api-key
+    config.headers.set('x-api-key', PUBLIC_API_KEY);
+
     const raw = localStorage.getItem('auth');
     if (raw) {
         try {
             const parsed = JSON.parse(raw);
             const token = parsed?.token;
             if (token) {
-                // Ensure headers is an AxiosHeaders instance and set Authorization
-                config.headers = config.headers instanceof AxiosHeaders ? config.headers : new AxiosHeaders(config.headers);
                 config.headers.set('Authorization', `Bearer ${token}`);
             }
         } catch { }
