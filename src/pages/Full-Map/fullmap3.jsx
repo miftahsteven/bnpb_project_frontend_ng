@@ -632,6 +632,24 @@ export default function FullMap() {
     async function saveSimulation() {
         try {
             if (!simPoint) return;
+
+            // Validasi apakah titik adalah lautan berdasarkan layer peta
+            if (mapRef.current) {
+                const point = mapRef.current.project([simPoint.lng, simPoint.lat]);
+                const features = mapRef.current.queryRenderedFeatures(point);
+                
+                const isWater = features.some(f => 
+                    f.sourceLayer === 'water' || 
+                    f.sourceLayer === 'ocean' || 
+                    (f.layer && f.layer.id && (f.layer.id.toLowerCase().includes('water') || f.layer.id.toLowerCase().includes('ocean')))
+                );
+
+                if (!isWater) {
+                    alert('Titik koordinat berada di daratan. Rambu hanya bisa disimpan di laut/perairan.');
+                    return;
+                }
+            }
+
             const payload = {
                 category_id: categoryId ?? null,
                 model_id: modelId ?? null,
