@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import useUser from '../../hooks/useUser'; // Adjust path accordingly
 import { 
   Form, Input as AntInput, Select,
@@ -22,7 +23,61 @@ const ListUser = () => {
           return rawData || [];
       }, [rawData]);
   
-  
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    checkRoleWhenLoadPage();
+  }, []);
+
+  const checkRoleWhenLoadPage = async () => {
+    const authData = localStorage.getItem("auth");
+    if (authData) {
+      const parsedAuth = JSON.parse(authData);
+      if (parsedAuth && parsedAuth.token) {
+        try {
+          const BASE_URL = import.meta.env.VITE_APP_DATABASEURL;
+          const response = await fetch(`${BASE_URL}/users/getRole`, {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${parsedAuth.token}`,
+              "Content-Type": "application/json",
+            },
+          });
+          if (response.ok) {
+            const result = await response.json();
+            if (result && typeof result.role !== "undefined") {
+              if (result.role !== 1) {
+                alert("Anda tidak berhak melakukan akses ke menu list-user");
+                localStorage.removeItem("auth");
+                navigate("/login");
+              }
+            } else {
+              alert("Anda tidak berhak melakukan akses ke menu list-user");
+              localStorage.removeItem("auth");
+              navigate("/login");
+            }
+          } else {
+            alert("Anda tidak berhak melakukan akses ke menu list-user");
+            localStorage.removeItem("auth");
+            navigate("/login");
+          }
+        } catch (error) {
+          console.error("Error fetching role:", error);
+          alert("Anda tidak berhak melakukan akses ke menu list-user");
+          localStorage.removeItem("auth");
+          navigate("/login");
+        }
+      } else {
+        alert("Anda tidak berhak melakukan akses ke menu list-user");
+        localStorage.removeItem("auth");
+        navigate("/login");
+      }
+    } else {
+      alert("Anda tidak berhak melakukan akses ke menu list-user");
+      localStorage.removeItem("auth");
+      navigate("/login");
+    } 
+  }  
   // Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);

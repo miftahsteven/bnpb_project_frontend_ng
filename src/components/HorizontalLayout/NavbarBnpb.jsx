@@ -52,13 +52,44 @@ const Navbar = (props) => {
   });
 
   useEffect(() => {
-      const auth = JSON.parse(localStorage.getItem("auth"));
-      if (auth) {
+    const fetchRole = async () => {
+      const authData = localStorage.getItem("auth");
+      if (authData) {
         setauth(true);
-        setrole(auth.role);
+        const parsedAuth = JSON.parse(authData);
+        if (parsedAuth && parsedAuth.token) {
+          try {
+            const BASE_URL = import.meta.env.VITE_APP_DATABASEURL;
+            const response = await fetch(`${BASE_URL}/users/getRole`, {
+              method: "GET",
+              headers: {
+                Authorization: `Bearer ${parsedAuth.token}`,
+                "Content-Type": "application/json",
+              },
+            });
+            if (response.ok) {
+              const result = await response.json();
+              if (result && typeof result.role !== "undefined") {
+                setrole(result.role);
+              } else {
+                setrole(false);
+              }
+            } else {
+              setrole(false);
+            }
+          } catch (error) {
+            console.error("Error fetching role:", error);
+            setrole(false);
+          }
+        } else {
+          setrole(false);
+        }
       } else {
         setauth(false);
+        setrole(false);
       }
+    };
+    fetchRole();
   }, []);
 
   const removeActivation = (items) => {
