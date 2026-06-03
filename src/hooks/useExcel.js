@@ -1,24 +1,19 @@
 import { useState } from 'react';
-import axios from 'axios';
+import api from '../api/axios';
 
 const useExcel = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-
-  const API_BASE_URL = import.meta.env.VITE_APP_DATABASEURL;
 
   const importExcel = async (file) => {
     setLoading(true);
     setError(null);
 
     try {
-      // Backend expects a multipart/form-data upload
       const formData = new FormData();
       formData.append('file', file);
 
-      // axios automatically sets 'Content-Type': 'multipart/form-data' when sending FormData
-      // but explicitly setting headers doesn't hurt, though axios does it best automatically.
-      const response = await axios.post(`${API_BASE_URL}/import-excel`, formData, {
+      const response = await api.post('/import-excel', formData, {
          headers: {
              'Content-Type': 'multipart/form-data'
          }
@@ -34,7 +29,73 @@ const useExcel = () => {
     }
   };
 
-  return { importExcel, loading, error };
+  const parseExcel = async (file) => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const response = await api.post('/parse-excel', formData, {
+         headers: {
+             'Content-Type': 'multipart/form-data'
+         }
+      });
+      return response.data;
+    } catch (err) {
+      console.error("Parse error", err);
+      const msg = err.response?.data?.message || err.message;
+      setError(msg);
+      throw new Error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const uploadTempPhoto = async (file) => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const response = await api.post('/import-excel-temp-photo', formData, {
+         headers: {
+             'Content-Type': 'multipart/form-data'
+         }
+      });
+      return response.data; // returns { url, checksum, meta }
+    } catch (err) {
+      console.error("Temp photo upload error", err);
+      const msg = err.response?.data?.message || err.message;
+      setError(msg);
+      throw new Error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const importExcelBulk = async (rows) => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await api.post('/import-excel-bulk', { rows });
+      return response.data;
+    } catch (err) {
+      console.error("Bulk save error", err);
+      const msg = err.response?.data?.message || err.message;
+      setError(msg);
+      throw new Error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return { importExcel, parseExcel, uploadTempPhoto, importExcelBulk, loading, error };
 };
 
 export default useExcel;
+

@@ -10,7 +10,7 @@ const Footer = () => {
             <Col md={6}>{new Date().getFullYear()} © MRB-BNPB Republik Indonesia.</Col>
             <Col md={6}>
               <div className="text-sm-end d-none d-sm-block">
-                Design & Develop by Mscode Inovasi Digital
+                Development by BNPB Mitigasi Bencana
               </div>
             </Col>
           </Row>

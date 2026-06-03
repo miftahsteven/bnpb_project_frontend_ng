@@ -257,11 +257,20 @@ const TableContainer = ({
         isPagination && (
           <Row>
             <Col sm={12} md={5}>
-            {getState().pagination.pageSize > 0 && (
-              <div className="dataTables_info">
-                Menampilkan {getState().pagination.pageSize} dari {manualPagination ? totalRows : data.length} Data
+            {getState().pagination.pageSize > 0 && (() => {
+              const totalCount = manualPagination ? totalRows : data.length;
+              const startRow = totalCount > 0 
+                ? (manualPagination ? (getState().pagination.pageIndex * getState().pagination.pageSize) + 1 : 1)
+                : 0;
+              const endRow = manualPagination 
+                ? Math.min(startRow + data.length - 1, totalCount) 
+                : data.length;
+              return (
+                <div className="dataTables_info">
+                  Menampilkan {totalCount > 0 ? `${startRow} - ${endRow}` : '0'} dari {totalCount} Data
                 </div>
-            )}
+              );
+            })()}
             </Col>
             <Col sm={12} md={7}>
               <div className={paginationWrapper}>

@@ -197,6 +197,16 @@ const Navbar = (props) => {
                     </Link>
                   </div>
                 </li>
+
+                <li className="nav-item">
+                  <Link
+                    to="/list-laporan"
+                    className="nav-link arrow-none"
+                  >
+                    <i className="bx bx-chat me-2"></i>
+                    {props.t("Laporan Masyarakat")}
+                  </Link>
+                </li>
                 { role == 1 && (
                 <li className="nav-item dropdown">
                   <Link

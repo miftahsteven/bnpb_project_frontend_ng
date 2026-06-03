@@ -93,13 +93,13 @@ const useRambu = () => {
     }
   }, []);
 
-  const createRambu = async (payload) => {
+  const createRambu = async (payload, filters = {}) => {
     setLoading(true);
     try {
       // Axios handles FormData vs JSON automatically
       const response = await api.post('/rambu', payload);
       
-      await fetchRambu(pagination.page, pagination.pageSize);
+      await fetchRambu(pagination.page, pagination.pageSize, filters);
       return response.data;
     } catch (err) {
       const msg = err?.response?.data?.error || err.message || 'Failed to create Rambu';
@@ -110,11 +110,11 @@ const useRambu = () => {
     }
   };
 
-  const updateRambu = async (id, payload) => {
+  const updateRambu = async (id, payload, filters = {}) => {
     setLoading(true);
     try {
       const response = await api.patch(`/rambu/${id}`, payload);
-      await fetchRambu(pagination.page, pagination.pageSize);
+      await fetchRambu(pagination.page, pagination.pageSize, filters);
       return response.data;
     } catch (err) {
        const msg = err?.response?.data?.error || 'Failed to update Rambu';
@@ -125,11 +125,11 @@ const useRambu = () => {
     }
   };
 
-  const deleteRambu = async (id) => {
+  const deleteRambu = async (id, filters = {}) => {
     setLoading(true);
     try {
       await api.delete(`/rambu/${id}`);
-      await fetchRambu(pagination.page, pagination.pageSize);
+      await fetchRambu(pagination.page, pagination.pageSize, filters);
     } catch (err) {
       const msg = err?.response?.data?.message || err.message || 'Failed to delete Rambu';
       setError(msg);
@@ -139,11 +139,11 @@ const useRambu = () => {
     }
   };
 
-  const deleteTrashRambu = async (id) => {
+  const deleteTrashRambu = async (id, filters = {}) => {
     setLoading(true);
     try {
       await api.put(`/rambu-trash/${id}`);
-      await fetchRambu(pagination.page, pagination.pageSize);
+      await fetchRambu(pagination.page, pagination.pageSize, filters);
     } catch (err) {
       const msg = err?.response?.data?.message || err.message || 'Failed to delete Rambu';
       setError(msg);
@@ -153,11 +153,11 @@ const useRambu = () => {
     }
   };
 
-  const updateRambuStatus = async (id, status) => {
+  const updateRambuStatus = async (id, status, filters = {}) => {
     setLoading(true);
     try {
       await api.put(`/rambu-status/${id}`, { status });
-      await fetchRambu(pagination.page, pagination.pageSize);
+      await fetchRambu(pagination.page, pagination.pageSize, filters);
     } catch (err) {
       const msg = err?.response?.data?.message || err.message || 'Failed to update Rambu status';
       setError(msg);

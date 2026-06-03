@@ -37,7 +37,9 @@ const Authmiddleware = (props) => {
             username: userData.username,
             role: userData.role,
             satker_id: userData.satker_id,
-            satker_name: userData.satuanKerja?.name || null
+            satker_name: userData.satuanKerja?.name || null,
+            prov_id: userData.satuanKerja?.prov_id || null,
+            city_id: userData.satuanKerja?.citiy_id || null
           }));
           if (isMounted) setIsAuthenticated(true);
         } else {

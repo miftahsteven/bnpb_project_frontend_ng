@@ -89,10 +89,10 @@ export default function FullMap() {
 
     const { provOptions, cityOptions, districtOptions, subdistrictOptions, loading: locLoading, error: locError } =
         useOptions({ provId, cityId, districtId });
-    
+
     // Store data rambu untuk re-process saat options loaded
     const [rambuData, setRambuData] = useState([]);
-    
+
     // Ref untuk akses provOptions terbaru di dalam closure map event/init
     const provOptionsRef = useRef(provOptions);
     useEffect(() => { provOptionsRef.current = provOptions; }, [provOptions]);
@@ -122,13 +122,13 @@ export default function FullMap() {
     // Init map sekali
     useEffect(() => {
         if (!mapContainerRef.current || !mapStyle) return;
-        if (mapRef.current) return; 
+        if (mapRef.current) return;
 
         const map = new maplibregl.Map({
             container: mapContainerRef.current,
             style: mapStyle,
             // center: [118.0, -2.5],
-            // zoom: 3,
+            //zoom: 15,
             bounds: [[92.0, -14.0], [145.0, 10.0]], // Widen bounds to zoom out
             fitBoundsOptions: { padding: 20 },
             attributionControl: true,
@@ -204,7 +204,7 @@ export default function FullMap() {
             ctx.fill();
             ctx.stroke();
             map.addImage("rambu-square-sdf", ctx.getImageData(0, 0, size, size), { sdf: true });
-            
+
             // 3) Symbol layer kotak
             map.addLayer({
                 id: "rambu-square-layer",
@@ -305,17 +305,17 @@ export default function FullMap() {
             map.on("click", "province-count-circle", (e) => {
                 const f = e.features?.[0];
                 if (!f) return;
-                
+
                 const props = f.properties;
                 const stats = JSON.parse(props.district_stats || "[]");
-                
-                const listHtml = stats.slice(0, 10).map(s => 
+
+                const listHtml = stats.slice(0, 10).map(s =>
                     `<li class="d-flex justify-content-between align-items-center" style="font-size:12px; margin-bottom:4px">
                         <span>${s.name}</span>
                         <span class="badge bg-secondary rounded-pill">${s.count}</span>
                     </li>`
                 ).join('');
-                
+
                 const more = stats.length > 10 ? `<li class="text-center text-muted" style="font-size:11px">... +${stats.length - 10} kecamatan lainnya</li>` : '';
 
                 const html = `
@@ -325,7 +325,7 @@ export default function FullMap() {
                         
                     </div>
                 `;
-                
+
                 provPopup.setLngLat(f.geometry.coordinates).setHTML(html).addTo(map);
             });
             map.on("mouseenter", "province-count-circle", () => (map.getCanvas().style.cursor = "pointer"));
@@ -338,8 +338,12 @@ export default function FullMap() {
                 const url = apiUrl('rambu-all-dashboard');
                 console.debug('[FullMap] fetch rambu =>', url);
 
+                const queryParams = new URLSearchParams(window.location.search);
                 const authData = JSON.parse(localStorage.getItem('auth') || '{}');
-                const token = authData?.token || '';
+                const token = queryParams.get('token') || authData?.token || '';
+                const roleVal = queryParams.get('role') ? Number(queryParams.get('role')) : (authData?.role ?? null);
+                const userProvId = queryParams.get('prov_id') ? Number(queryParams.get('prov_id')) : (authData?.prov_id ?? null);
+                const userCityId = queryParams.get('city_id') ? Number(queryParams.get('city_id')) : (authData?.city_id ?? null);
 
                 const res = await fetch(url, {
                     headers: {
@@ -353,7 +357,7 @@ export default function FullMap() {
                 console.debug('[FullMap] rambu resp:', body);
 
                 const points = Array.isArray(body) ? body : (body?.data ?? []);
-                
+
                 setRambuData(points);
 
                 if (mapRef.current) {
@@ -363,10 +367,63 @@ export default function FullMap() {
                     const provSrc = mapRef.current.getSource("province-count-source");
                     if (provSrc) provSrc.setData({ type: "FeatureCollection", features: provFeatures });
 
+                    const isSuperadmin = roleVal === 1;
+
                     if (features.length > 0) {
                         const bounds = new maplibregl.LngLatBounds();
                         features.forEach((f) => bounds.extend(f.geometry.coordinates));
-                        mapRef.current.fitBounds(bounds, { padding: 40, duration: 800 });
+
+                        // Gunakan timeout agar layout iframe / 16x9 ratio stabil dan berukuran non-nol di browser
+                        setTimeout(() => {
+                            if (mapRef.current) {
+                                mapRef.current.resize(); // paksa hitung ulang dimensi canvas
+
+                                // Zoom lebih dekat lagi (maxZoom: 13) untuk pengguna daerah agar detail kab/kota terlihat jelas
+                                const zoomLevel = !isSuperadmin ? 13 : 9;
+                                mapRef.current.fitBounds(bounds, { padding: 45, duration: 1000, maxZoom: zoomLevel });
+                            }
+                        }, 600);
+                        return;
+                    }
+
+                    if (!isSuperadmin && userProvId) {
+                        try {
+                            const provUrl = apiUrl(`locations/province-geojson?prov_id=${userProvId}`);
+                            const provRes = await fetch(provUrl, {
+                                headers: {
+                                    'cache-control': 'no-cache',
+                                    'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || '',
+                                    'Authorization': `Bearer ${token}`,
+                                }
+                            });
+                            if (provRes.ok) {
+                                const geom = await provRes.json();
+                                if (geom) {
+                                    const b = new maplibregl.LngLatBounds();
+                                    const walk = (g) => {
+                                        const type = g?.type, coords = g?.coordinates;
+                                        if (!type || !coords) return;
+                                        const add = (c) => b.extend(c);
+                                        if (type === 'Polygon') coords.forEach((ring) => ring.forEach(add));
+                                        else if (type === 'MultiPolygon') coords.forEach((poly) => poly.forEach((ring) => ring.forEach(add)));
+                                    };
+                                    const gj = geom.type === 'FeatureCollection' ? geom : { type: 'FeatureCollection', features: [geom] };
+                                    gj.features?.forEach((f) => walk(f.geometry));
+
+                                    if (!b.isEmpty()) {
+                                        setTimeout(() => {
+                                            if (mapRef.current) {
+                                                mapRef.current.resize();
+                                                mapRef.current.fitBounds(b, { padding: 60, duration: 1000, maxZoom: 11 });
+                                            }
+                                        }, 600);
+                                        return;
+                                    }
+                                }
+                            }
+                        } catch (err) {
+                            console.error("Failed to zoom to regional province bounds:", err);
+                        }
                     }
                 }
             } catch (e) {
@@ -637,10 +694,10 @@ export default function FullMap() {
             if (mapRef.current) {
                 const point = mapRef.current.project([simPoint.lng, simPoint.lat]);
                 const features = mapRef.current.queryRenderedFeatures(point);
-                
-                const isWater = features.some(f => 
-                    f.sourceLayer === 'water' || 
-                    f.sourceLayer === 'ocean' || 
+
+                const isWater = features.some(f =>
+                    f.sourceLayer === 'water' ||
+                    f.sourceLayer === 'ocean' ||
                     (f.layer && f.layer.id && (f.layer.id.toLowerCase().includes('water') || f.layer.id.toLowerCase().includes('ocean')))
                 );
 
@@ -665,7 +722,7 @@ export default function FullMap() {
             };
             const res = await fetch(apiUrl('rambu-simulasi'), {
                 method: 'POST',
-                headers: { 
+                headers: {
                     'content-type': 'application/json',
                     'x-api-key': import.meta.env.VITE_PUBLIC_API_KEY || '',
                     'Authorization': `Bearer ${JSON.parse(localStorage.getItem('auth') || '{}')?.token || ''}`
@@ -757,13 +814,13 @@ export default function FullMap() {
 
             // Aggregate
             const pId = p.prov_id || p.province?.id || "unknown";
-            
+
             // Cari nama provinsi (Prioritas: provOptionsRef > Object > String)
             let pName = null;
             const opts = provOptionsRef.current || [];
             if (opts.length > 0) {
-                    const opt = opts.find(o => String(o.value) === String(pId));
-                    if (opt) pName = opt.label;
+                const opt = opts.find(o => String(o.value) === String(pId));
+                if (opt) pName = opt.label;
             }
 
             if (!pName) {
@@ -778,19 +835,19 @@ export default function FullMap() {
             // District Name
             let dName = p.district?.name || (typeof p.district === 'string' ? p.district : null) || p.district_name || "Unidentified";
             if ((!dName || !isNaN(Number(dName))) && p.district_id) {
-                    dName = `Kecamatan ${p.district_id}`;
+                dName = `Kecamatan ${p.district_id}`;
             }
 
             if (!provGroups[pId]) {
                 provGroups[pId] = { count: 0, sumLat: 0, sumLon: 0, name: pName, districts: {} };
             }
             const g = provGroups[pId];
-            
+
             // Update nama jika sebelumnya fallback
             if (g.name.startsWith("Provinsi ") && !pName.startsWith("Provinsi ")) {
                 g.name = pName;
             }
-            
+
             g.count++;
             g.sumLat += lat;
             g.sumLon += lon;
@@ -804,17 +861,17 @@ export default function FullMap() {
         const avg = groupValues.length > 0 ? (groupValues.reduce((a, b) => a + b.count, 0) / groupValues.length) : 0;
 
         const provFeatures = groupValues.map(g => {
-                let color = "#FFA500"; 
-                if (g.count > avg * 2.0) color = "#8B0000";      
-                else if (g.count > avg * 1.5) color = "#D2691E"; 
-                else if (g.count > avg * 0.8) color = "#FF8C00"; 
-                else color = "#FFB74D";                          
+            let color = "#FFA500";
+            if (g.count > avg * 2.0) color = "#8B0000";
+            else if (g.count > avg * 1.5) color = "#D2691E";
+            else if (g.count > avg * 0.8) color = "#FF8C00";
+            else color = "#FFB74D";
 
-                const stats = Object.entries(g.districts)
+            const stats = Object.entries(g.districts)
                 .map(([k, v]) => ({ name: k, count: v }))
                 .sort((a, b) => b.count - a.count);
 
-                return {
+            return {
                 type: "Feature",
                 geometry: {
                     type: "Point",
@@ -837,23 +894,25 @@ export default function FullMap() {
         <div style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", overflow: "hidden", background: "#fff" }}>
             <div ref={mapContainerRef} style={{ position: "fixed", inset: 0, zIndex: 0 }} />
             {/* Floating Filter Button (di atas map, selalu terlihat) */}
-            <button
-                type="button"
-                onClick={() => setFilterOpen((v) => !v)}
-                aria-label="Filter peta"
-                title="Filter peta"
-                style={{
-                    position: "relative", zIndex: 99999, marginTop: 150, left: "94%", transform: "translateX(-100%)",
-                    width: 40, height: 40, borderRadius: 20, border: "none", background: "#fff",
-                    boxShadow: "0 2px 8px rgba(0,0,0,0.15)", display: "flex", alignItems: "center", justifyContent: "center",
-                    cursor: "pointer",
-                }}
-            >
-                <FilterIcon />
-            </button>
+            {false && (
+                <button
+                    type="button"
+                    onClick={() => setFilterOpen((v) => !v)}
+                    aria-label="Filter peta"
+                    title="Filter peta"
+                    style={{
+                        position: "relative", zIndex: 99999, marginTop: 150, left: "94%", transform: "translateX(-100%)",
+                        width: 40, height: 40, borderRadius: 20, border: "none", background: "#fff",
+                        boxShadow: "0 2px 8px rgba(0,0,0,0.15)", display: "flex", alignItems: "center", justifyContent: "center",
+                        cursor: "pointer",
+                    }}
+                >
+                    <FilterIcon />
+                </button>
+            )}
 
             {/* Panel Filter (fixed juga) */}
-            {filterOpen && (
+            {false && filterOpen && (
                 <div
                     style={{
                         position: "fixed", top: 170, right: 65, zIndex: 9998,
@@ -1025,7 +1084,7 @@ export default function FullMap() {
                             }}
                             style={{ width: "100%", padding: 6, fontSize: 12, borderRadius: 6, border: "1px solid #cbd5e1", height: 32 }}
                         >
-                            <option value="">{/* -- Semua Status -- */}-- Semua Status --</option>
+                            <option value="">-- Semua Status --</option>
                             <option value="draft">Draft</option>
                             <option value="published">Published</option>
                             <option value="rusak">Rusak</option>
@@ -1062,7 +1121,6 @@ export default function FullMap() {
                         * Total rambu terfilter:
                         {' '}
                         <strong>
-                            {/* berikan informasi default, total keseluruhan rambu yang disajikan pertama kali, lalu jika data terfilter, maka ikut jumlah data yg terfilter */}
                             {isFiltered ? filteredCount : totalCount}
                         </strong>
                     </div>

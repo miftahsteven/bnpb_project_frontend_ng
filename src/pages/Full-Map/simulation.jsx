@@ -54,9 +54,20 @@ const Simulation = () => {
         model_id: '',
         cost_id: '',
         year: new Date().getFullYear(),
-        isSimulation: 1 // Default for this page
+        isSimulation: 1, // Default for this page
+        customLeafCount: 4
     });
     const [addFiles, setAddFiles] = useState([]);
+    const [leaves, setLeaves] = useState([
+        { categoryId: '', disasterTypeId: '' }
+    ]);
+    const updateLeaf = (index, data) => {
+        setLeaves(prev => {
+            const next = [...prev];
+            next[index] = { ...next[index], ...data };
+            return next;
+        });
+    };
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     // Options for Form
@@ -257,41 +268,81 @@ const Simulation = () => {
                 try {
                     const geo = await getGeografis(lat, lng);
                     
-                    // Update Popup Content
-                    const canAdd = map.getZoom() >= 14; 
+                    // Haversine distance calculator to check if point is in the ocean
+                    const getDistance = (lat1, lon1, lat2, lon2) => {
+                        const R = 6371; // Earth's radius in km
+                        const dLat = (lat2 - lat1) * Math.PI / 180;
+                        const dLon = (lon2 - lon1) * Math.PI / 180;
+                        const a = 
+                            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
+                            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                        return R * c;
+                    };
+
+                    const distance = geo?.latitude && geo?.longitude 
+                        ? getDistance(lat, lng, geo.latitude, geo.longitude)
+                        : 999;
                     
+                    const isOcean = distance > 10; // 10 km threshold
+
                     const contentDiv = document.createElement('div');
                     contentDiv.className = 'p-2';
-                    contentDiv.innerHTML = `
-                        <div class="mb-2">
-                            <strong>Koordinat:</strong><br/>
-                            ${lat.toFixed(6)}, ${lng.toFixed(6)}
-                        </div>
-                        <div class="mb-2">
-                             <strong>Wilayah:</strong><br/>
-                             ${geo?.province || '-'}<br/>
-                             ${geo?.city || '-'}<br/>
-                             ${geo?.district || '-'}<br/>
-                             ${geo?.village || '-'}
-                        </div>
-                    `;
 
-                    const linkBtn = document.createElement('button');
-                    linkBtn.className = 'btn btn-sm btn-primary w-100 mt-1';
-                    linkBtn.innerText = 'Tambah Simulasi Rambu';
-                    linkBtn.onclick = () => {
-                         openAddModal({ lat, lng, geo });
-                         popup.remove(); // Close popup
-                    };
-                    
-                    if (canAdd) {
-                        contentDiv.appendChild(linkBtn);
+                    if (isOcean) {
+                        // Change temporary marker style to blocked (Red)
+                        if (el) {
+                            el.style.backgroundColor = '#ef4444'; // Bright Red
+                            el.style.borderColor = '#7f1d1d'; // Dark Red
+                        }
+
+                        contentDiv.innerHTML = `
+                            <div class="text-center p-1">
+                                <div class="text-danger mb-2">
+                                    <i class="fas fa-exclamation-triangle fa-2x animate-bounce text-danger"></i>
+                                </div>
+                                <h6 class="text-danger fw-bold mb-1" style="font-size: 0.85rem; color: #dc2626;">Lokasi di Luar Daratan!</h6>
+                                <p class="text-muted mb-0" style="font-size: 0.75rem; max-width: 200px; line-height: 1.3;">
+                                    Koordinat ini terdeteksi berada di <strong>Laut/Perairan</strong> (berjarak <strong>${distance.toFixed(1)} km</strong> dari daratan terdekat). Penempatan rambu simulasi hanya diperbolehkan di daratan.
+                                </p>
+                            </div>
+                        `;
                     } else {
-                        const hint = document.createElement('small');
-                        hint.className = 'text-muted d-block mt-1';
-                        hint.style.fontStyle = 'italic';
-                        hint.innerText = '*Zoom in max untuk menambah rambu';
-                        contentDiv.appendChild(hint);
+                        // Update Popup Content
+                        const canAdd = map.getZoom() >= 14; 
+                        
+                        contentDiv.innerHTML = `
+                            <div class="mb-2">
+                                <strong>Koordinat:</strong><br/>
+                                ${lat.toFixed(6)}, ${lng.toFixed(6)}
+                            </div>
+                            <div class="mb-2">
+                                 <strong>Wilayah:</strong><br/>
+                                 ${geo?.province || '-'}<br/>
+                                 ${geo?.city || '-'}<br/>
+                                 ${geo?.district || '-'}<br/>
+                                 ${geo?.village || '-'}
+                            </div>
+                        `;
+
+                        const linkBtn = document.createElement('button');
+                        linkBtn.className = 'btn btn-sm btn-primary w-100 mt-1';
+                        linkBtn.innerText = 'Tambah Simulasi Rambu';
+                        linkBtn.onclick = () => {
+                             openAddModalRef.current?.({ lat, lng, geo });
+                             popup.remove(); // Close popup
+                        };
+                        
+                        if (canAdd) {
+                            contentDiv.appendChild(linkBtn);
+                        } else {
+                            const hint = document.createElement('small');
+                            hint.className = 'text-muted d-block mt-1';
+                            hint.style.fontStyle = 'italic';
+                            hint.innerText = '*Zoom in max untuk menambah rambu';
+                            contentDiv.appendChild(hint);
+                        }
                     }
 
                     popup.setDOMContent(contentDiv);
@@ -331,66 +382,155 @@ const Simulation = () => {
     }, []);
 
     // Open Modal Logic
+    const [pendingLocation, setPendingLocation] = useState(null);
+    const [locationError, setLocationError] = useState(null);
+    const lastGeocodedAddCoords = useRef({ lat: '', lng: '' });
+
     const openAddModal = ({ lat, lng, geo }) => {
+        setLocationError(null);
         setAddForm(prev => ({
             ...prev,
             lat: lat.toFixed(6),
             lng: lng.toFixed(6),
             isSimulation: 1, 
+            model_id: '',
+            customLeafCount: 4,
             prov_id: '', city_id: '', district_id: '', subdistrict_id: '' 
         }));
         setAddFiles([]);
-        setPendingGeo(geo); // Trigger auto-fill
+        setLeaves([{ categoryId: '', disasterTypeId: '' }]);
+        
+        if (geo) {
+            const matchedProv = provOptions.find(opt => opt.label.toLowerCase() === geo.province.toLowerCase());
+            if (matchedProv) {
+                setAddForm(prev => ({ ...prev, prov_id: matchedProv.value }));
+                setPendingLocation({
+                    city: geo.city,
+                    district: geo.district,
+                    subdistrict: geo.village
+                });
+                lastGeocodedAddCoords.current = { lat: lat.toFixed(6), lng: lng.toFixed(6) };
+            } else {
+                setPendingLocation(null);
+                lastGeocodedAddCoords.current = { lat: '', lng: '' };
+            }
+        } else {
+            setPendingLocation(null);
+            lastGeocodedAddCoords.current = { lat: '', lng: '' };
+        }
+        
         setIsAddModalOpen(true);
     };
 
-    // Auto-fill logic from Geo Object
-    const [pendingGeo, setPendingGeo] = useState(null);
+    const openAddModalRef = useRef(openAddModal);
+    openAddModalRef.current = openAddModal;
 
-    // Effect to match Province
+    // Dynamic Add Leaf syncing when Model changes
     useEffect(() => {
-        if (isAddModalOpen && pendingGeo && provOptions.length > 0 && !addForm.prov_id) {
-             const matched = provOptions.find(o => o.label.toLowerCase() === pendingGeo.province.toLowerCase());
-             if (matched) {
-                 setAddForm(p => ({ ...p, prov_id: matched.value }));
-             }
-        }
-    }, [isAddModalOpen, pendingGeo, provOptions]);
+        if (!modelOptions || modelOptions.length === 0) return;
+        const selectedModel = modelOptions.find(opt => String(opt.value) === String(addForm.model_id));
+        const modelName = selectedModel ? selectedModel.label : '';
+        
+        let count = 1;
+        if (modelName.toLowerCase().includes("daun 2")) count = 2;
+        else if (modelName.toLowerCase().includes("daun 3")) count = 3;
+        else if (modelName.toLowerCase().includes("daun > 3")) count = addForm.customLeafCount || 4;
+        
+        setLeaves(prev => {
+            const newLeaves = [];
+            for (let i = 0; i < count; i++) {
+                newLeaves.push(prev[i] || { categoryId: '', disasterTypeId: '' });
+            }
+            return newLeaves;
+        });
+    }, [addForm.model_id, addForm.customLeafCount, modelOptions]);
 
-    // Effect to match City
+    // Auto-fill Location Effect when coordinates change manually in the form
     useEffect(() => {
-        if (isAddModalOpen && pendingGeo && addForm.prov_id && cityOptions.length > 0 && !addForm.city_id) {
-             const matched = cityOptions.find(o => o.label.toLowerCase() === pendingGeo.city.toLowerCase());
-             if (matched) {
-                 setAddForm(p => ({ ...p, city_id: matched.value }));
-             }
-        }
-    }, [addForm.prov_id, cityOptions, pendingGeo]);
+        const { lat, lng } = addForm;
+        if (lat && lng && !pendingLocation && (lastGeocodedAddCoords.current.lat !== lat || lastGeocodedAddCoords.current.lng !== lng)) {
+            const timer = setTimeout(async () => {
+                try {
+                    setLocationError(null);
+                    lastGeocodedAddCoords.current = { lat, lng };
+                    const result = await getGeografis(lat, lng);
+                    console.log("Geografis Result:", result);
+                    if (result) {
+                        const provName = result.province;
+                        const cityName = result.city; 
+                        const districtName = result.district;
+                        const subdistrictName = result.village;
 
-     // Effect to match District
-     useEffect(() => {
-        if (isAddModalOpen && pendingGeo && addForm.city_id && districtOptions.length > 0 && !addForm.district_id) {
-             const matched = districtOptions.find(o => o.label.toLowerCase() === pendingGeo.district.toLowerCase());
-             if (matched) {
-                 setAddForm(p => ({ ...p, district_id: matched.value }));
-             }
+                        const matchedProv = provOptions.find(opt => opt.label.toLowerCase() === provName.toLowerCase());
+                        
+                        if (matchedProv) {
+                            setAddForm(prev => ({ ...prev, prov_id: matchedProv.value }));
+                            setPendingLocation({ 
+                                city: cityName, 
+                                district: districtName, 
+                                subdistrict: subdistrictName 
+                            });
+                        } else {
+                            setLocationError(`Provinsi "${provName}" tidak ditemukan di database.`);
+                        }
+                    }
+                } catch (e) {
+                    console.error("Geografis error", e);
+                }
+            }, 1000);
+            return () => clearTimeout(timer);
         }
-    }, [addForm.city_id, districtOptions, pendingGeo]);
+    }, [addForm.lat, addForm.lng, getGeografis, provOptions]);
 
-    // Effect to match Village
+    // Pending Location Processor: City
     useEffect(() => {
-        if (isAddModalOpen && pendingGeo && addForm.district_id && subdistrictOptions.length > 0 && !addForm.subdistrict_id) {
-             const matched = subdistrictOptions.find(o => o.label.toLowerCase() === pendingGeo.village.toLowerCase());
-             if (matched) {
-                 setAddForm(p => ({ ...p, subdistrict_id: matched.value }));
+        if (pendingLocation?.city && cityOptions.length > 0) {
+            const matchedCity = cityOptions.find(opt => opt.label.toLowerCase() === pendingLocation.city.toLowerCase());
+            if (matchedCity) {
+                setAddForm(prev => ({ ...prev, city_id: matchedCity.value }));
+                setPendingLocation(prev => ({ ...prev, city: null })); // Mark handled
+            } else {
+                 setLocationError(`Kota/Kabupaten "${pendingLocation.city}" tidak ditemukan di database.`);
+                 setPendingLocation(null); // Stop chain
+            }
+        }
+    }, [cityOptions, pendingLocation]);
+
+    // Pending Location Processor: District
+    useEffect(() => {
+        if (pendingLocation?.district && !pendingLocation.city && districtOptions.length > 0) {
+             const matchedDistrict = districtOptions.find(opt => opt.label.toLowerCase() === pendingLocation.district.toLowerCase());
+             if (matchedDistrict) {
+                 setAddForm(prev => ({ ...prev, district_id: matchedDistrict.value }));
+                 setPendingLocation(prev => ({ ...prev, district: null }));
+             } else {
+                 setLocationError(`Kecamatan "${pendingLocation.district}" tidak ditemukan di database.`);
+                 setPendingLocation(null);
              }
         }
-    }, [addForm.district_id, subdistrictOptions, pendingGeo]);
+    }, [districtOptions, pendingLocation]);
+
+    // Pending Location Processor: Subdistrict
+    useEffect(() => {
+        if (pendingLocation?.subdistrict && !pendingLocation.district && subdistrictOptions.length > 0) {
+            const matchedSub = subdistrictOptions.find(opt => opt.label.toLowerCase() === pendingLocation.subdistrict.toLowerCase());
+             if (matchedSub) {
+                 setAddForm(prev => ({ ...prev, subdistrict_id: matchedSub.value }));
+                 setPendingLocation(null); // Done!
+             } else {
+                 setLocationError(`Kelurahan "${pendingLocation.subdistrict}" tidak ditemukan di database.`);
+                 setPendingLocation(null);
+             }
+        }
+    }, [subdistrictOptions, pendingLocation]);
 
 
     // Form Handlers
     const handleAddChange = (e) => {
         const { name, value } = e.target;
+        if (['prov_id', 'city_id', 'district_id', 'subdistrict_id'].includes(name)) {
+            setLocationError(null);
+        }
         setAddForm(prev => ({
             ...prev,
             [name]: value,
@@ -423,20 +563,65 @@ const Simulation = () => {
         if (!addFiles.length) return alert("Minimal 1 gambar wajib.");
         if (!addForm.lat || !addForm.lng) return alert("Lokasi wajib.");
 
+        // Validation: Make sure each leaf is filled out
+        for (let i = 0; i < leaves.length; i++) {
+            const leaf = leaves[i];
+            if (!leaf.categoryId) {
+                alert(`Kategori Rambu untuk Daun #${i + 1} wajib dipilih.`);
+                return;
+            }
+            if (!leaf.disasterTypeId) {
+                alert(`Jenis Bencana untuk Daun #${i + 1} wajib dipilih.`);
+                return;
+            }
+        }
+
         setIsSubmitting(true);
         try {
             const formData = new FormData();
+            
+            // Append all basic form fields except categoryId, disasterTypeId, description
             Object.keys(addForm).forEach(key => {
-                if (addForm[key] !== undefined && addForm[key] !== null) formData.append(key, addForm[key]);
+                if (key !== 'categoryId' && key !== 'disasterTypeId' && key !== 'description' && addForm[key] !== undefined && addForm[key] !== null) {
+                    formData.append(key, addForm[key]);
+                }
             });
+
+            // Primary Leaf goes directly to standard columns
+            formData.append('categoryId', leaves[0].categoryId);
+            formData.append('disasterTypeId', leaves[0].disasterTypeId);
+
+            // Extra Leaves (Daun 2, 3, etc.) serialized into JSON inside description
+            let descriptionVal = addForm.description || '';
+            if (leaves.length > 1) {
+                const extraLeaves = leaves.slice(1).map(leaf => ({
+                    categoryId: Number(leaf.categoryId),
+                    disasterTypeId: Number(leaf.disasterTypeId)
+                }));
+                descriptionVal = JSON.stringify({
+                    text: addForm.description || '',
+                    extraLeaves: extraLeaves
+                });
+            }
+            formData.append('description', descriptionVal);
             formData.append('status', 'simulation');
+            
+            // Files
             if (addFiles[0]) formData.append('photo_gps', addFiles[0].file);
             addFiles.slice(1).forEach((f, i) => formData.append(`photo_additional_${i+1}`, f.file));
 
             await createRambu(formData);
             
             setIsAddModalOpen(false);
-            setAddForm(prev => ({ ...prev, categoryId: '', description: '', model_id: '', cost_id: '' })); // partial reset
+            setAddForm(prev => ({ 
+                ...prev, 
+                categoryId: '', 
+                description: '', 
+                model_id: '', 
+                cost_id: '',
+                customLeafCount: 4
+            }));
+            setLeaves([{ categoryId: '', disasterTypeId: '' }]);
             toast.success("Simulasi Rambu berhasil ditambahkan!");
             
             // Remove temp marker
@@ -472,18 +657,227 @@ const Simulation = () => {
                  <Modal isOpen={isAddModalOpen} toggle={() => setIsAddModalOpen(!isAddModalOpen)} size="lg">
                     <ModalHeader toggle={() => setIsAddModalOpen(!isAddModalOpen)}>Tambah Simulasi Rambu</ModalHeader>
                     <ModalBody>
-                        <Row>
-                            <Col md={12}>
-                                <div className="mb-3">
-                                    <Label>Foto Rambu (Min 1, Max 4)</Label>
-                                    <Input type="file" multiple onChange={handleFileChange} accept="image/*" />
-                                    <div className="d-flex gap-2 mt-2 flex-wrap">
+                        <form>
+                            {/* STEP 1: Pilih Model Rambu (AT THE VERY TOP) */}
+                            <div className="bg-light border rounded-3 p-3 mb-4 shadow-sm">
+                                <h6 className="text-dark fw-bold mb-2 d-flex align-items-center gap-2">
+                                    <span className="badge bg-primary text-white rounded-pill px-2 py-1" style={{ fontSize: '10px' }}>LANGKAH 1</span>
+                                    <span>Pilih Model Rambu Terlebih Dahulu</span>
+                                </h6>
+                                <Row>
+                                    <Col md={12}>
+                                        <Label className="fw-semibold text-secondary mb-1">Model Rambu <span className="text-danger">*</span></Label>
+                                        <Input 
+                                            type="select" 
+                                            name="model_id" 
+                                            value={addForm.model_id} 
+                                            onChange={handleAddChange}
+                                            className="form-control border-primary border-opacity-25"
+                                            style={{ fontSize: '13px', fontWeight: '500' }}
+                                        >
+                                            <option value="">-- Pilih Model Rambu --</option>
+                                            {modelOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                        </Input>
+                                    </Col>
+                                    {(() => {
+                                        const sel = modelOptions.find(o => String(o.value) === String(addForm.model_id));
+                                        if (sel?.label?.toLowerCase()?.includes("daun > 3")) {
+                                            return (
+                                                <Col md={12} className="mt-3">
+                                                    <Label className="fw-semibold text-secondary mb-1">{"Tentukan Jumlah Daun Rambu (> 3)"} <span className="text-danger">*</span></Label>
+                                                    <Input 
+                                                        type="select" 
+                                                        name="customLeafCount" 
+                                                        value={addForm.customLeafCount || 4} 
+                                                        onChange={(e) => setAddForm(prev => ({ ...prev, customLeafCount: parseInt(e.target.value) }))}
+                                                        className="form-select form-select-sm"
+                                                    >
+                                                        <option value={4}>4 Daun</option>
+                                                        <option value={5}>5 Daun</option>
+                                                        <option value={6}>6 Daun</option>
+                                                        <option value={7}>7 Daun</option>
+                                                        <option value={8}>8 Daun</option>
+                                                    </Input>
+                                                </Col>
+                                            );
+                                        }
+                                    })()}
+                                </Row>
+                            </div>
+
+                            {/* Prompt if model not chosen */}
+                            {!addForm.model_id ? (
+                                <div className="text-center py-5 border rounded-3 bg-light mb-3" style={{ borderStyle: 'dashed', borderWidth: '2px', borderColor: '#ccc' }}>
+                                    <div className="avatar-md mx-auto mb-3" style={{ width: '48px', height: '48px', lineHeight: '48px' }}>
+                                        <span className="avatar-title rounded-circle bg-primary bg-opacity-10 text-primary fs-3 d-flex align-items-center justify-content-center">
+                                            <i className="mdi mdi-sign-direction animate-bounce"></i>
+                                        </span>
+                                    </div>
+                                    <h5 className="text-dark fw-bold" style={{ fontSize: '14px' }}>Menunggu Pilihan Model Rambu</h5>
+                                    <p className="text-muted small mx-auto mb-0" style={{ maxWidth: '400px', fontSize: '11px' }}>
+                                        Silakan pilih Model Rambu di atas terlebih dahulu. Pilihan model akan menentukan berapa jumlah daun rambu yang perlu Anda konfigurasikan.
+                                    </p>
+                                </div>
+                            ) : (
+                                <>
+                                    {/* STEP 2: Konfigurasi Daun Rambu */}
+                                    <h6 className="mb-3 text-muted">Konfigurasi Daun Rambu</h6>
+                                    {leaves.length === 1 ? (
+                                        // Single Leaf Model: Ordinary layout
+                                        <Row>
+                                            <Col md={6} className="mb-3">
+                                                <Label>Kategori Rambu <span className="text-danger">*</span></Label>
+                                                <Input 
+                                                    type="select" 
+                                                    value={leaves[0].categoryId} 
+                                                    onChange={(e) => updateLeaf(0, { categoryId: e.target.value })}
+                                                >
+                                                    <option value="">Pilih Kategori</option>
+                                                    {categoryOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                                </Input>
+                                            </Col>
+                                            <Col md={6} className="mb-3">
+                                                <Label>Jenis Bencana <span className="text-danger">*</span></Label>
+                                                <Input 
+                                                    type="select" 
+                                                    value={leaves[0].disasterTypeId} 
+                                                    onChange={(e) => updateLeaf(0, { disasterTypeId: e.target.value })}
+                                                >
+                                                    <option value="">Pilih Jenis Bencana</option>
+                                                    {disasterTypeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                                </Input>
+                                            </Col>
+                                        </Row>
+                                    ) : (
+                                        // Multi-Leaf Model: Beautiful card stack layout
+                                        <div className="mb-3">
+                                            {leaves.map((leaf, index) => (
+                                                <div key={index} className="border rounded-3 p-3 mb-3 shadow-none" style={{ backgroundColor: '#fafbfc' }}>
+                                                    <h6 className="text-primary d-flex align-items-center gap-2 mb-3">
+                                                        <span className="badge bg-primary text-white rounded-pill px-2 py-1" style={{ fontSize: '10px' }}>Daun {index + 1}</span>
+                                                        <span className="fw-semibold" style={{ fontSize: '12px' }}>Konfigurasi Daun Rambu #{index + 1}</span>
+                                                    </h6>
+                                                    <Row>
+                                                        <Col md={6} className="mb-2">
+                                                            <Label className="small text-secondary mb-1" style={{ fontSize: '11px' }}>Kategori Rambu (Daun {index + 1}) <span className="text-danger">*</span></Label>
+                                                            <Input 
+                                                                type="select" 
+                                                                value={leaf.categoryId} 
+                                                                onChange={(e) => updateLeaf(index, { categoryId: e.target.value })}
+                                                                className="form-select-sm"
+                                                                style={{ fontSize: '11px' }}
+                                                            >
+                                                                <option value="">Pilih Kategori</option>
+                                                                {categoryOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                                            </Input>
+                                                        </Col>
+                                                        <Col md={6} className="mb-2">
+                                                            <Label className="small text-secondary mb-1" style={{ fontSize: '11px' }}>Jenis Bencana (Daun {index + 1}) <span className="text-danger">*</span></Label>
+                                                            <Input 
+                                                                type="select" 
+                                                                value={leaf.disasterTypeId} 
+                                                                onChange={(e) => updateLeaf(index, { disasterTypeId: e.target.value })}
+                                                                className="form-select-sm"
+                                                                style={{ fontSize: '11px' }}
+                                                            >
+                                                                <option value="">Pilih Jenis Bencana</option>
+                                                                {disasterTypeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                                            </Input>
+                                                        </Col>
+                                                    </Row>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* STEP 3: Informasi Spasial & Deskripsi */}
+                                    <h6 className="mb-3 text-muted mt-4">Informasi Spasial & Deskripsi</h6>
+                                    <Row>
+                                        <Col md={12} className="mb-3">
+                                            <Label>Deskripsi / Alamat</Label>
+                                            <Input type="textarea" name="description" rows="2" value={addForm.description} onChange={handleAddChange} placeholder="Masukkan alamat atau deskripsi rambu..." />
+                                        </Col>
+                                        <Col md={6} className="mb-3">
+                                            <Label>Latitude <span className="text-danger">*</span></Label>
+                                            <Input type="number" name="lat" value={addForm.lat} onChange={handleAddChange} placeholder="-6.2000" />
+                                        </Col>
+                                        <Col md={6} className="mb-3">
+                                             <Label>Longitude <span className="text-danger">*</span></Label>
+                                             <Input type="number" name="lng" value={addForm.lng} onChange={handleAddChange} placeholder="106.8166" />
+                                         </Col>
+                                    </Row>
+                                    
+                                    <h6 className="mb-3 text-muted mt-2">Wilayah Administratif</h6>
+                                    {locationError && (
+                                        <div className="alert alert-warning d-flex align-items-center gap-2 mb-3 py-2 px-3 shadow-sm border-warning border-opacity-25" style={{ backgroundColor: '#fffbeb', color: '#854d0e', borderRadius: '6px' }}>
+                                            <i className="mdi mdi-alert-circle text-warning fs-4 flex-shrink-0"></i>
+                                            <div style={{ fontSize: '12px', lineHeight: '1.4' }}>
+                                                <strong className="d-block text-warning mb-1">⚠️ Sinkronisasi Wilayah Otomatis Terkendala</strong>
+                                                {locationError} Anda dapat memilih data wilayah secara manual di bawah ini.
+                                            </div>
+                                        </div>
+                                    )}
+                                    <Row>
+                                        <Col md={6} className="mb-3">
+                                            <Label>Provinsi</Label>
+                                            <Input type="select" name="prov_id" value={addForm.prov_id} onChange={handleAddChange}>
+                                                <option value="">Pilih Provinsi</option>
+                                                {provOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                            </Input>
+                                        </Col>
+                                        <Col md={6} className="mb-3">
+                                            <Label>Kota/Kabupaten</Label>
+                                            <Input type="select" name="city_id" value={addForm.city_id} onChange={handleAddChange} disabled={!addForm.prov_id}>
+                                                <option value="">Pilih Kota/Kabupaten</option>
+                                                {cityOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                            </Input>
+                                        </Col>
+                                        <Col md={6} className="mb-3">
+                                            <Label>Kecamatan</Label>
+                                            <Input type="select" name="district_id" value={addForm.district_id} onChange={handleAddChange} disabled={!addForm.city_id}>
+                                                <option value="">Pilih Kecamatan</option>
+                                                {districtOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                            </Input>
+                                        </Col>
+                                        <Col md={6} className="mb-3">
+                                            <Label>Kelurahan</Label>
+                                            <Input type="select" name="subdistrict_id" value={addForm.subdistrict_id} onChange={handleAddChange} disabled={!addForm.district_id}>
+                                                <option value="">Pilih Kelurahan</option>
+                                                {subdistrictOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                            </Input>
+                                        </Col>
+                                    </Row>
+ 
+                                    <h6 className="mb-3 text-muted mt-2">Detail Aset</h6>
+                                    <Row>
+                                        <Col md={6} className="mb-3">
+                                            <Label>Sumber Dana</Label>
+                                            <Input type="select" name="cost_id" value={addForm.cost_id} onChange={handleAddChange}>
+                                                <option value="">Pilih Sumber Dana</option>
+                                                {costSourceOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                                            </Input>
+                                        </Col>
+                                        <Col md={6} className="mb-3">
+                                            <Label>Tahun Anggaran</Label>
+                                            <Input type="select" name="year" value={addForm.year} onChange={handleAddChange}>
+                                                {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
+                                            </Input>
+                                        </Col>
+                                    </Row>
+ 
+                                    <h6 className="mb-3 text-muted mt-2">Foto Dokumentasi (Min 1, Max 4)</h6>
+                                    <div className="mb-3">
+                                        <Input type="file" accept="image/png, image/jpeg" multiple onChange={handleFileChange} disabled={addFiles.length >= 4} />
+                                        <small className="text-muted d-block mt-1">Format JPG/PNG. Gambar pertama akan menjadi foto GPS.</small>
+                                    </div>
+                                    <div className="d-flex gap-2 flex-wrap">
                                         {addFiles.map((f, i) => (
-                                            <div key={i} className="position-relative">
-                                                <img src={f.preview} alt="preview" style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 4 }} />
+                                            <div key={i} className="position-relative border rounded p-1" style={{ width: '100px', height: '100px' }}>
+                                                <img src={f.preview} alt="preview" className="w-100 h-100 object-fit-cover rounded" />
                                                 <button 
-                                                    className="btn btn-danger btn-sm p-0 position-absolute top-0 end-0 rounded-circle"
-                                                    style={{ width: 20, height: 20, lineHeight: 1 }}
+                                                    type="button" 
+                                                    className="btn btn-danger btn-sm p-0 position-absolute top-0 end-0 rounded-circle d-flex align-items-center justify-content-center"
+                                                    style={{ width: '20px', height: '20px', transform: 'translate(30%, -30%)' }}
                                                     onClick={() => removeFile(i)}
                                                 >
                                                     &times;
@@ -491,120 +885,16 @@ const Simulation = () => {
                                             </div>
                                         ))}
                                     </div>
-                                </div>
-                            </Col>
-                        </Row>
-                        <Row>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Latitude</Label>
-                                    <Input type="text" name="lat" value={addForm.lat} readOnly />
-                                </div>
-                            </Col>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Longitude</Label>
-                                    <Input type="text" name="lng" value={addForm.lng} readOnly />
-                                </div>
-                            </Col>
-                        </Row>
-                        <Row>
-                             <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Provinsi</Label>
-                                    <Input type="select" name="prov_id" value={addForm.prov_id} onChange={handleAddChange}>
-                                        <option value="">Pilih Provinsi</option>
-                                        {provOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Kabupaten / Kota</Label>
-                                    <Input type="select" name="city_id" value={addForm.city_id} onChange={handleAddChange}>
-                                        <option value="">Pilih Kota</option>
-                                        {cityOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Kecamatan</Label>
-                                    <Input type="select" name="district_id" value={addForm.district_id} onChange={handleAddChange}>
-                                        <option value="">Pilih Kecamatan</option>
-                                        {districtOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Kelurahan / Desa</Label>
-                                    <Input type="select" name="subdistrict_id" value={addForm.subdistrict_id} onChange={handleAddChange}>
-                                        <option value="">Pilih Kelurahan</option>
-                                        {subdistrictOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                        </Row>
-                        <Row>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Kategori Rambu</Label>
-                                    <Input type="select" name="categoryId" value={addForm.categoryId} onChange={handleAddChange}>
-                                        <option value="">Pilih Kategori</option>
-                                        {categoryOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                             <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Jenis Bencana</Label>
-                                    <Input type="select" name="disasterTypeId" value={addForm.disasterTypeId} onChange={handleAddChange}>
-                                        <option value="">Pilih Jenis Bencana</option>
-                                        {disasterTypeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Model Rambu</Label>
-                                    <Input type="select" name="model_id" value={addForm.model_id} onChange={handleAddChange}>
-                                        <option value="">Pilih Model</option>
-                                        {modelOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Sumber Dana</Label>
-                                    <Input type="select" name="cost_id" value={addForm.cost_id} onChange={handleAddChange}>
-                                        <option value="">Pilih Sumber Dana</option>
-                                        {costSourceOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                            <Col md={6}>
-                                <div className="mb-3">
-                                    <Label>Tahun Pengadaan</Label>
-                                    <Input type="select" name="year" value={addForm.year} onChange={handleAddChange}>
-                                        {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
-                                    </Input>
-                                </div>
-                            </Col>
-                             <Col md={12}>
-                                <div className="mb-3">
-                                    <Label>Keterangan / Deskripsi</Label>
-                                    <Input type="textarea" name="description" rows="3" value={addForm.description} onChange={handleAddChange} />
-                                </div>
-                            </Col>
-                        </Row>
-                    </ModalBody>
-                    <ModalFooter>
-                        <Button color="secondary" onClick={() => setIsAddModalOpen(false)}>Batal</Button>
+                                </>
+                            )}
+                        </form>
+                     </ModalBody>
+                     <ModalFooter>
+                        <Button color="secondary" onClick={() => setIsAddModalOpen(false)} disabled={isSubmitting}>Batal</Button>
                         <Button color="primary" onClick={handleAddSubmit} disabled={isSubmitting}>
-                            {isSubmitting ? <><Spinner size="sm" className="me-1"/> Menyimpan...</> : 'Simpan Simulasi'}
+                            {isSubmitting ? <><Spinner size="sm" className="me-1"/> Menyimpan...</> : 'Simpan'}
                         </Button>
-                    </ModalFooter>
+                     </ModalFooter>
                  </Modal>
             </div>
         </div>

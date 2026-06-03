@@ -842,7 +842,28 @@ const ListRambu = () => {
                 id: "no",
                 enableColumnFilter: false,
                 cell: (cellProps) => {
-                    return (pagination.page - 1) * pagination.pageSize + cellProps.row.index + 1;
+                    const item = cellProps.row.original;
+                    const isExcel = item.inputBy === 2 || (item.description && item.description.startsWith('Import Rambu'));
+                    const num = (pagination.page - 1) * pagination.pageSize + cellProps.row.index + 1;
+                    return (
+                        <div className="d-flex align-items-center gap-1.5">
+                            <span className="text-muted fw-semibold" style={{ minWidth: '18px' }}>{num}</span>
+                            {isExcel && (
+                                <span 
+                                    className="d-inline-flex align-items-center justify-content-center rounded bg-success bg-opacity-10 text-success border border-success border-opacity-25"
+                                    style={{ 
+                                        width: '18px', 
+                                        height: '18px',
+                                        fontSize: '9px',
+                                        cursor: 'help'
+                                    }}
+                                    title="Diinput via Excel"
+                                >
+                                    <i className="fas fa-file-excel" style={{ fontSize: '9px' }}></i>
+                                </span>
+                            )}
+                        </div>
+                    );
                 },
             },
             {

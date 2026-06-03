@@ -9,8 +9,8 @@ import { useProvinceGeom } from '../../hooks/useProvinceGeom';
 import useProvinse from '../../hooks/useProvinse';
 import { useOptions, useCategories, useDisasterTypes, useModels, useCostSources, useSatuanKerja } from '../../hooks/useOptions';
 import { set } from "lodash";
-
-
+import useRambu from '../../hooks/useRambu';
+import { Modal, ModalHeader, ModalBody, Spinner } from 'reactstrap';
 const MAPTILER_KEY = import.meta.env.VITE_APP_API_MAPTILER;
 const styleUrl = `https://api.maptiler.com/maps/streets-v4/style.json?key=${MAPTILER_KEY}`;
 const fallbackStyle = "https://demotiles.maplibre.org/style.json";
@@ -33,8 +33,27 @@ const FilterIcon = ({ size = 18, color = "#334155" }) => (
 
 function showImageFromBackend(imagePath) {
     if (!imagePath) return null;
-    const baseUrl = apiUrl(''); // Ambil base URL dari env
-    return `${baseUrl}/${imagePath.replace(/^\/+/, '')}`;
+    if (imagePath.includes('/public')) return imagePath;
+    const base = import.meta.env.VITE_APP_IMAGE_URL || 'http://localhost:8044/public/';
+    const cleanedBase = base.endsWith('/') ? base : `${base}/`;
+    const cleanedPath = imagePath.startsWith('/') ? imagePath.substring(1) : imagePath;
+    return `${cleanedBase}${cleanedPath}`;
+}
+
+function parseDescription(desc) {
+    if (!desc) return { text: '', extraLeaves: [] };
+    const str = String(desc).trim();
+    if (str.startsWith('{') && str.endsWith('}')) {
+        try {
+            const parsed = JSON.parse(str);
+            if (parsed && Array.isArray(parsed.extraLeaves)) {
+                return { text: parsed.text || '', extraLeaves: parsed.extraLeaves };
+            }
+        } catch (e) {
+            // Fallback
+        }
+    }
+    return { text: str, extraLeaves: [] };
 }
 
 export default function FullMap() {
@@ -54,6 +73,20 @@ export default function FullMap() {
     const [filteredCount, setFilteredCount] = useState(0);
     const [totalCount, setTotalCount] = useState(0);
     const [isFiltered, setIsFiltered] = useState(false);
+
+    // Detail Modal states
+    const [detailModalOpen, setDetailModalOpen] = useState(false);
+    const [detailData, setDetailData] = useState(null);
+    const [loadingDetail, setLoadingDetail] = useState(false);
+    const { detailRambu } = useRambu();
+    const [copied, setCopied] = useState(false);
+
+    const handleCopyCoords = (lat, lng) => {
+        if (!lat || !lng) return;
+        navigator.clipboard.writeText(`${lat}, ${lng}`);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+    };
 
     //untuk filter
     const [filterOpen, setFilterOpen] = useState(false);
@@ -86,9 +119,17 @@ export default function FullMap() {
     const [simDistrictId, setSimDistrictId] = useState(null);
     const [simSubdistrictId, setSimSubdistrictId] = useState(null);
     const [simMismatch, setSimMismatch] = useState({ prov: null, city: null, dist: null, subdist: null });
+    const [simDesc, setSimDesc] = useState('');
 
     const { provOptions, cityOptions, districtOptions, subdistrictOptions, loading: locLoading, error: locError } =
         useOptions({ provId, cityId, districtId });
+
+    const findIdByLabel = (options, label) => {
+        if (!options || !label) return null;
+        const norm = label.toLowerCase();
+        const found = options.find(o => o.label.toLowerCase() === norm);
+        return found ? found.value : null;
+    };
 
 
     // Tutup right sidebar dan paksa layout FLUID
@@ -111,6 +152,24 @@ export default function FullMap() {
         })();
         return () => abortController.abort();
     }, []);
+
+    useEffect(() => {
+        window.openDetailRambu = async (id) => {
+            setDetailModalOpen(true);
+            setLoadingDetail(true);
+            try {
+                const res = await detailRambu(id);
+                setDetailData(res);
+            } catch (err) {
+                console.error("Gagal load detail", err);
+            } finally {
+                setLoadingDetail(false);
+            }
+        };
+        return () => {
+            delete window.openDetailRambu;
+        };
+    }, [detailRambu]);
 
     // Init map sekali
     useEffect(() => {
@@ -139,25 +198,35 @@ export default function FullMap() {
                 id: layerId,
                 type: "circle",
                 source: sourceId,
-                // paint: {
-                //     "circle-radius": 5,
-                //     "circle-color": "#e74c3c",
-                //     "circle-stroke-width": 1.5,
-                //     "circle-stroke-color": "#ffffff",
-                // },
-                filter: ["!=", ["get", "categoryId"], 3], // exclude kategori 3, sisanya tetap bulatan
+                filter: [
+                    "all",
+                    ["!=", ["get", "categoryId"], 3], // exclude kategori 3 (Titik Kumpul)
+                    ["!=", ["get", "isSim"], true]    // exclude simulasi
+                ],
 
                 paint: {
-                    // radius tetap
-                    "circle-radius": 5,
-                    // warna berdasarkan status
+                    // radius berdasarkan jumlah daun
+                    "circle-radius": [
+                        "case",
+                        [">=", ["get", "leafCount"], 4], 8,
+                        ["==", ["get", "leafCount"], 3], 7,
+                        ["==", ["get", "leafCount"], 2], 6,
+                        5
+                    ],
+                    // warna berdasarkan jumlah daun
                     "circle-color": [
-                        "match",
-                        ["get", "status"],
-                        "published", "#ac4bc1",     // biru muda
-                        "rusak", "#f29d00",         // hitam
-                        "hilang", "#000000",        // hitam (outline beda)
-                      /* default (draft/unknown) */ "#e74c3c"  // warna sekarang
+                        "case",
+                        [">=", ["get", "leafCount"], 4], "#e67e22", // orange untuk >3 daun
+                        ["==", ["get", "leafCount"], 3], "#f1c40f", // kuning untuk 3 daun
+                        ["==", ["get", "leafCount"], 2], "#2ecc71", // hijau untuk 2 daun
+                        // fallback untuk 1 daun: gunakan warna status
+                        ["match",
+                            ["get", "status"],
+                            "published", "#ac4bc1",     // biru muda/ungu
+                            "rusak", "#f29d00",         // orange tua
+                            "hilang", "#000000",        // hitam
+                            "#e74c3c"                   // merah (default)
+                        ]
                     ],
                     // outline warna: hilang = merah tua, selain itu putih
                     "circle-stroke-color": [
@@ -200,7 +269,11 @@ export default function FullMap() {
                 id: "rambu-square-layer",
                 type: "symbol",
                 source: sourceId,
-                filter: ["==", ["get", "categoryId"], 3],
+                filter: [
+                    "all",
+                    ["==", ["get", "categoryId"], 3], // hanya kategori 3
+                    ["!=", ["get", "isSim"], true]    // exclude simulasi
+                ],
                 layout: {
                     "icon-image": "rambu-square-sdf",
                     "icon-size": 0.35,         // sesuaikan ukuran kotak
@@ -232,30 +305,91 @@ export default function FullMap() {
                 }
             });
 
+            // 3.5) Tambah image SDF segitiga untuk simulasi
+            const tSize = 40;
+            const tCanvas = document.createElement("canvas");
+            tCanvas.width = tSize; tCanvas.height = tSize;
+            const tCtx = tCanvas.getContext("2d");
+            tCtx.clearRect(0, 0, tSize, tSize);
+            tCtx.fillStyle = "#ffffff";
+            tCtx.strokeStyle = "#000000";
+            tCtx.lineWidth = 2;
+            tCtx.beginPath();
+            tCtx.moveTo(tSize / 2, 4);
+            tCtx.lineTo(tSize - 4, tSize - 8);
+            tCtx.lineTo(4, tSize - 8);
+            tCtx.closePath();
+            tCtx.fill();
+            tCtx.stroke();
+            map.addImage("rambu-triangle-sdf", tCtx.getImageData(0, 0, tSize, tSize), { sdf: true });
+
+            map.addLayer({
+                id: "rambu-triangle-layer",
+                type: "symbol",
+                source: sourceId,
+                filter: ["==", ["get", "isSim"], true],
+                layout: {
+                    "icon-image": "rambu-triangle-sdf",
+                    "icon-size": 0.45,
+                    "icon-allow-overlap": true
+                },
+                paint: {
+                    "icon-color": "#8b5cf6", // Ungu untuk simulasi
+                    "icon-halo-color": "#ffffff",
+                    "icon-halo-width": 1.5
+                }
+            });
+
             // Ambil rambu dari backend (env-based)
             await refreshRambu();
 
             // Popup
             const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: true });
-            map.on("click", layerId, (e) => {
-                const feature = e.features?.[0];
-                if (!feature) return;
-                const { coordinates } = feature.geometry;
-                const { title, id } = feature.properties || {};
-                const html =
-                    `<div style="min-width:180px">
-             <strong>${title || "Rambu"}</strong><br/>
-             ID: ${id || "-"}<br/>             
-             Deskripsi : ${feature.properties?.description || "-"}<br/>                
-             Lon, Lat: ${coordinates[0].toFixed(5)}, ${coordinates[1].toFixed(5)}
-           </div>`;
-                popup.setLngLat(coordinates).setHTML(html).addTo(map);
+            const layers = ["rambu-layer", "rambu-square-layer", "rambu-triangle-layer"];
+            layers.forEach(layer => {
+                map.on("click", layer, (e) => {
+                    const feature = e.features?.[0];
+                    if (!feature) return;
+                    const { coordinates } = feature.geometry;
+                    const { title, id } = feature.properties || {};
+                    let desc = feature.properties?.description || "-";
+                    // parse if json string
+                    try {
+                        const parsed = JSON.parse(desc);
+                        if (parsed && parsed.text) desc = parsed.text;
+                    } catch { }
+                    const html =
+                        `<div style="min-width:220px; font-family: 'Inter', sans-serif;">
+                            <h4 style="margin: 0 0 10px 0; font-size: 15px; font-weight: 700; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px;">
+                                ${title || "Rambu Bencana"}
+                            </h4>
+                            <div style="font-size: 12px; color: #475569; display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px;">
+                                <div style="display: flex; justify-content: space-between;">
+                                    <span style="font-weight: 600;">ID:</span>
+                                    <span style="color: #0f172a;">${id || "-"}</span>
+                                </div>
+                                <div style="display: flex; justify-content: space-between;">
+                                    <span style="font-weight: 600;">Koord:</span>
+                                    <span style="color: #0f172a;">${coordinates[1].toFixed(5)}, ${coordinates[0].toFixed(5)}</span>
+                                </div>
+                                <div style="margin-top: 4px;">
+                                    <span style="font-weight: 600; display: block; margin-bottom: 2px;">Deskripsi:</span>
+                                    <span style="color: #334155; line-height: 1.4; display: block; max-height: 60px; overflow-y: auto;">
+                                        ${desc}
+                                    </span>
+                                </div>
+                            </div>
+                            <button onclick="window.openDetailRambu('${id}')" onmouseover="this.style.background='#0284c7'" onmouseout="this.style.background='#0ea5e9'" style="width: 100%; background: #0ea5e9; color: #fff; border: none; padding: 8px 12px; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.2s; box-shadow: 0 2px 4px rgba(14,165,233,0.3);">
+                                Lihat Detail
+                            </button>
+                        </div>`;
+                    popup.setLngLat(coordinates).setHTML(html).addTo(map);
+                });
+                map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+                map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
             });
-            map.on("mouseenter", layerId, () => (map.getCanvas().style.cursor = "pointer"));
-            map.on("mouseleave", layerId, () => (map.getCanvas().style.cursor = ""));
         });
 
-    
         async function refreshRambu() {
             try {
                 // Gunakan endpoint dashboard (semua status) dengan Bearer token
@@ -282,10 +416,24 @@ export default function FullMap() {
                         const lon = typeof p?.lon === 'number' ? p.lon : (typeof p?.lng === 'number' ? p.lng : null);
                         const lat = typeof p?.lat === 'number' ? p.lat : null;
                         if (lon == null || lat == null) return null;
+
+                        const parsedDesc = parseDescription(p.description);
+                        let leafCount = 1;
+                        if (parsedDesc.extraLeaves && parsedDesc.extraLeaves.length > 0) {
+                            leafCount = 1 + parsedDesc.extraLeaves.length;
+                        } else {
+                            const nameStr = (p.model?.name || p.name || "").toLowerCase();
+                            if (nameStr.includes("daun 2")) leafCount = 2;
+                            else if (nameStr.includes("daun 3")) leafCount = 3;
+                            else if (nameStr.includes("daun > 3") || nameStr.includes("daun >3")) leafCount = 4;
+                        }
+                        
+                        const isSim = p.status === 'simulation' || p.RambuProps?.[0]?.isSimulation === 1 || p.RambuProps?.[0]?.isSimulation === true || p.isSimulation === 1 || p.isSimulation === true;
+
                         return {
                             type: "Feature",
                             geometry: { type: "Point", coordinates: [lon, lat] },
-                            properties: { id: p.id ?? `${lon},${lat}`, title: p.name ?? "Rambu", ...p },
+                            properties: { id: p.id ?? `${lon},${lat}`, title: p.name ?? "Rambu", leafCount, isSim, ...p },
                         };
                     })
                     .filter(Boolean);
@@ -479,12 +627,29 @@ export default function FullMap() {
             const lon = typeof p?.lon === 'number' ? p.lon : (typeof p?.lng === 'number' ? p.lng : null);
             const lat = typeof p?.lat === 'number' ? p.lat : null;
             if (lon == null || lat == null) return null;
+
+            const parsedDesc = parseDescription(p.description);
+            let leafCount = 1;
+            if (parsedDesc.extraLeaves && parsedDesc.extraLeaves.length > 0) {
+                leafCount = 1 + parsedDesc.extraLeaves.length;
+            } else {
+                const nameStr = (p.model?.name || p.name || "").toLowerCase();
+                if (nameStr.includes("daun 2")) leafCount = 2;
+                else if (nameStr.includes("daun 3")) leafCount = 3;
+                else if (nameStr.includes("daun > 3") || nameStr.includes("daun >3")) leafCount = 4;
+            }
+            
+            const isSim = p.status === 'simulation' || p.RambuProps?.[0]?.isSimulation === 1 || p.RambuProps?.[0]?.isSimulation === true || p.isSimulation === 1 || p.isSimulation === true;
+
             return {
                 type: "Feature",
                 geometry: { type: "Point", coordinates: [lon, lat] },
                 properties: {
-                    id: p.id ?? `${lon},${lat}`, title: p.name ?? "Rambu"
-                    , categoryId: p.categoryId ?? p.category_id ?? null, // penting untuk filter kotak kategori 3
+                    id: p.id ?? `${lon},${lat}`,
+                    title: p.name ?? "Rambu",
+                    categoryId: p.categoryId ?? p.category_id ?? null,
+                    leafCount,
+                    isSim,
                     ...p
                 },
             };
@@ -502,10 +667,21 @@ export default function FullMap() {
         const hasRambu = features.length > 0;
 
         if (map?.getLayer("rambu-layer")) {
-            map.setFilter("rambu-layer", ["!=", ["get", "categoryId"], 3]);
+            map.setFilter("rambu-layer", [
+                "all",
+                ["!=", ["get", "categoryId"], 3],
+                ["!=", ["get", "isSim"], true]
+            ]);
         }
         if (map?.getLayer("rambu-square-layer")) {
-            map.setFilter("rambu-square-layer", ["==", ["get", "categoryId"], 3]);
+            map.setFilter("rambu-square-layer", [
+                "all",
+                ["==", ["get", "categoryId"], 3],
+                ["!=", ["get", "isSim"], true]
+            ]);
+        }
+        if (map?.getLayer("rambu-triangle-layer")) {
+            map.setFilter("rambu-triangle-layer", ["==", ["get", "isSim"], true]);
         }
 
         // Jika provinsi dipilih: selalu tampilkan geom provinsi (meski rambu kosong)
@@ -647,6 +823,66 @@ export default function FullMap() {
     return (
         <div style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", overflow: "hidden", background: "#fff" }}>
             <div ref={mapContainerRef} style={{ position: "fixed", inset: 0, zIndex: 0 }} />
+                
+                {/* Legenda Peta */}
+                <div style={{
+                    position: "fixed",
+                    bottom: 80,
+                    left: 24,
+                    background: "rgba(255, 255, 255, 0.95)",
+                    backdropFilter: "blur(10px)",
+                    border: "1px solid rgba(255, 255, 255, 0.4)",
+                    borderRadius: 12,
+                    padding: 16,
+                    boxShadow: "0 8px 32px rgba(0, 0, 0, 0.15)",
+                    zIndex: 10,
+                    minWidth: 200,
+                    pointerEvents: "none"
+                }}>
+                    <h4 style={{ margin: "0 0 12px 0", fontSize: 14, fontWeight: "bold", color: "#1e293b", borderBottom: "1px solid #e2e8f0", paddingBottom: 8 }}>
+                        Legenda Peta
+                    </h4>
+                    
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        <div>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>Berdasarkan Jumlah Daun</div>
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#e74c3c" }} />
+                                    <span style={{ fontSize: 11, color: "#334155" }}>1 Daun</span>
+                                </div>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <div style={{ width: 12, height: 12, borderRadius: "50%", background: "#2ecc71" }} />
+                                    <span style={{ fontSize: 11, color: "#334155" }}>2 Daun</span>
+                                </div>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <div style={{ width: 14, height: 14, borderRadius: "50%", background: "#f1c40f" }} />
+                                    <span style={{ fontSize: 11, color: "#334155" }}>3 Daun</span>
+                                </div>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <div style={{ width: 16, height: 16, borderRadius: "50%", background: "#e67e22" }} />
+                                    <span style={{ fontSize: 11, color: "#334155" }}>&gt; 3 Daun</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginBottom: 6 }}>Kategori / Jenis Khusus</div>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <div style={{ width: 14, height: 14, background: "#e74c3c", border: "1px solid #000" }} />
+                                    <span style={{ fontSize: 11, color: "#334155" }}>Titik Kumpul (Kotak)</span>
+                                </div>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                    <div style={{ width: 0, height: 0, borderLeft: "7px solid transparent", borderRight: "7px solid transparent", borderBottom: "14px solid #8b5cf6", filter: "drop-shadow(0 0 1px #fff)" }} />
+                                    <span style={{ fontSize: 11, color: "#334155" }}>Rambu Simulasi (Segitiga)</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+
             {/* Floating Filter Button (di atas map, selalu terlihat) */}
             <button
                 type="button"
@@ -1074,6 +1310,312 @@ export default function FullMap() {
                     </div>
                 </div>
             )}
+
+            {/* Modal Detail Rambu */}
+            <Modal isOpen={detailModalOpen} toggle={() => setDetailModalOpen(false)} size="lg" centered>
+                <ModalHeader toggle={() => setDetailModalOpen(false)} className="border-bottom-0 pb-0 bg-light">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{ 
+                            width: '36px', 
+                            height: '36px', 
+                            borderRadius: '8px', 
+                            background: 'rgba(14, 165, 233, 0.1)', 
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            justifyContent: 'center',
+                            color: '#0ea5e9'
+                        }}>
+                            <i className="fas fa-info-circle" style={{ fontSize: '18px' }}></i>
+                        </div>
+                        <div>
+                            <span style={{ fontWeight: 800, fontSize: '16px', color: "#0f172a", display: 'block' }}>Detail Rambu Bencana</span>
+                            <span style={{ fontSize: '11px', color: '#64748b' }}>Informasi spesifikasi teknis dan lokasi rambu</span>
+                        </div>
+                    </div>
+                </ModalHeader>
+                <ModalBody className="pt-3 pb-4 px-4 bg-light" style={{ borderBottomLeftRadius: '12px', borderBottomRightRadius: '12px' }}>
+                    {loadingDetail ? (
+                        <div className="text-center py-5">
+                            <Spinner color="primary" />
+                            <p className="mt-2 text-muted" style={{ fontSize: '13px' }}>Memuat data detail...</p>
+                        </div>
+                    ) : detailData ? (() => {
+                        const siblingLeaves = [];
+                        siblingLeaves.push({
+                            isPrimary: true,
+                            categoryName: detailData.categoryName || detailData.category_name || '-',
+                            disasterTypeName: detailData.disasterTypeName || detailData.disaster_type_name || '-',
+                        });
+
+                        const parsed = parseDescription(detailData.description);
+                        if (parsed.extraLeaves && parsed.extraLeaves.length > 0) {
+                            parsed.extraLeaves.forEach((extraLeaf) => {
+                                const catOpt = categoryOptions.find(opt => Number(opt.value) === Number(extraLeaf.categoryId));
+                                const disOpt = disasterOptions.find(opt => Number(opt.value) === Number(extraLeaf.disasterTypeId));
+                                siblingLeaves.push({
+                                    isPrimary: false,
+                                    categoryName: catOpt ? catOpt.label : `Kategori #${extraLeaf.categoryId}`,
+                                    disasterTypeName: disOpt ? disOpt.label : `Bencana #${extraLeaf.disasterTypeId}`,
+                                });
+                            });
+                        }
+
+                        const statusText = String(detailData.status || '').toUpperCase();
+                        let statusColor = { bg: '#e2e8f0', text: '#475569', border: '#cbd5e1' };
+                        if (statusText === 'PUBLISHED') statusColor = { bg: '#dcfce7', text: '#166534', border: '#bbf7d0' };
+                        else if (statusText === 'DRAFT') statusColor = { bg: '#f1f5f9', text: '#475569', border: '#e2e8f0' };
+                        else if (statusText === 'RUSAK') statusColor = { bg: '#fef3c7', text: '#92400e', border: '#fde68a' };
+                        else if (statusText === 'HILANG') statusColor = { bg: '#fee2e2', text: '#991b1b', border: '#fca5a5' };
+
+                        return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                {/* Row 1: Left (Media & Geolocation) & Right (Details) */}
+                                <div style={{ display: 'grid', gridTemplateColumns: '4fr 6fr', gap: '16px' }}>
+                                    
+                                    {/* Left Column */}
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                        {/* Photo Card */}
+                                        <div style={{ background: '#ffffff', borderRadius: '12px', padding: '12px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+                                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', display: 'block', marginBottom: '8px' }}>Dokumentasi Foto</span>
+                                            {detailData.photos && detailData.photos.length > 0 ? (
+                                                <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+                                                    {detailData.photos.map((p, i) => (
+                                                        <a key={i} href={showImageFromBackend(p.url || p.photo_url)} target="_blank" rel="noreferrer" style={{ flexShrink: 0 }}>
+                                                            <img 
+                                                                src={showImageFromBackend(p.url || p.photo_url)} 
+                                                                alt="Foto Rambu" 
+                                                                style={{ 
+                                                                    width: '100%', 
+                                                                    maxWidth: '220px', 
+                                                                    height: '140px', 
+                                                                    objectFit: 'cover', 
+                                                                    borderRadius: '8px', 
+                                                                    border: '1px solid #e2e8f0', 
+                                                                    cursor: 'pointer',
+                                                                    transition: 'transform 0.2s'
+                                                                }} 
+                                                                onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.02)'}
+                                                                onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1.0)'}
+                                                            />
+                                                        </a>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '140px', background: '#f8fafc', borderRadius: '8px', border: '1.5px dashed #cbd5e1', color: '#94a3b8', flexDirection: 'column' }}>
+                                                    <i className="fas fa-image" style={{ fontSize: '28px', marginBottom: '6px' }}></i>
+                                                    <span style={{ fontSize: '11px', fontWeight: 500 }}>Belum Ada Foto Terlampir</span>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Geolocation Card */}
+                                        <div style={{ background: '#ffffff', borderRadius: '12px', padding: '12px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+                                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', display: 'block', marginBottom: '8px' }}>Titik Koordinat</span>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>
+                                                    <span style={{ color: '#94a3b8' }}>Latitude:</span>
+                                                    <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.lat || '-'}</span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>
+                                                    <span style={{ color: '#94a3b8' }}>Longitude:</span>
+                                                    <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.lng || '-'}</span>
+                                                </div>
+                                                <button 
+                                                    onClick={() => handleCopyCoords(detailData.lat, detailData.lng)}
+                                                    style={{ 
+                                                        marginTop: '6px', 
+                                                        background: copied ? '#2ecc71' : '#0ea5e9', 
+                                                        color: '#fff', 
+                                                        border: 'none', 
+                                                        borderRadius: '6px', 
+                                                        padding: '6px 12px', 
+                                                        fontSize: '11px', 
+                                                        fontWeight: 600, 
+                                                        cursor: 'pointer',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: '4px',
+                                                        transition: 'background 0.2s'
+                                                    }}
+                                                >
+                                                    <i className={copied ? "fas fa-check" : "fas fa-copy"}></i>
+                                                    <span>{copied ? "Berhasil Disalin!" : "Salin Koordinat"}</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Right Column: Details & Address */}
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                        {/* Detail Card */}
+                                        <div style={{ background: '#ffffff', borderRadius: '12px', padding: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                                                <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Spesifikasi Rambu</span>
+                                                <span style={{ 
+                                                    fontSize: '10px', 
+                                                    fontWeight: 800, 
+                                                    padding: '3px 8px', 
+                                                    borderRadius: '6px', 
+                                                    background: statusColor.bg, 
+                                                    color: statusColor.text,
+                                                    border: `1px solid ${statusColor.border}`
+                                                }}>
+                                                    {statusText}
+                                                </span>
+                                            </div>
+
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
+                                                    <span style={{ color: '#64748b' }}>ID Rambu:</span>
+                                                    <span style={{ fontWeight: 700, color: '#0f172a' }}>{detailData.id}</span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
+                                                    <span style={{ color: '#64748b' }}>Model Rambu:</span>
+                                                    <span style={{ fontWeight: 600, color: '#0ea5e9' }}>
+                                                        <i className="fas fa-sign-out-alt me-1" style={{ transform: 'rotate(90deg)' }}></i>
+                                                        {detailData.model || detailData.RambuProps?.[0]?.model_name || '-'}
+                                                    </span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
+                                                    <span style={{ color: '#64748b' }}>Kategori Utama:</span>
+                                                    <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.categoryName || detailData.category_name || '-'}</span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
+                                                    <span style={{ color: '#64748b' }}>Jenis Bencana:</span>
+                                                    <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.disasterTypeName || detailData.disaster_type_name || '-'}</span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
+                                                    <span style={{ color: '#64748b' }}>Sumber Dana:</span>
+                                                    <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.costsource || detailData.cost_source || '-'}</span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                                    <span style={{ color: '#64748b' }}>Tahun Anggaran:</span>
+                                                    <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.year || (detailData.RambuProps?.[0]?.year) || '-'}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Location Card */}
+                                        <div style={{ background: '#ffffff', borderRadius: '12px', padding: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+                                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', display: 'block', marginBottom: '12px' }}>Wilayah Administratif</span>
+                                            
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                    <div style={{ width: '20px', display: 'flex', justifyContent: 'center', color: '#64748b' }}><i className="fas fa-map-marked-alt"></i></div>
+                                                    <div style={{ display: 'flex', flexGrow: 1, justifyContent: 'space-between' }}>
+                                                        <span style={{ color: '#64748b' }}>Provinsi:</span>
+                                                        <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.provinceName || detailData.prov_name || '-'}</span>
+                                                    </div>
+                                                </div>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                    <div style={{ width: '20px', display: 'flex', justifyContent: 'center', color: '#64748b' }}><i className="fas fa-city"></i></div>
+                                                    <div style={{ display: 'flex', flexGrow: 1, justifyContent: 'space-between' }}>
+                                                        <span style={{ color: '#64748b' }}>Kota/Kabupaten:</span>
+                                                        <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.cityName || detailData.city_name || '-'}</span>
+                                                    </div>
+                                                </div>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                    <div style={{ width: '20px', display: 'flex', justifyContent: 'center', color: '#64748b' }}><i className="fas fa-directions"></i></div>
+                                                    <div style={{ display: 'flex', flexGrow: 1, justifyContent: 'space-between' }}>
+                                                        <span style={{ color: '#64748b' }}>Kecamatan:</span>
+                                                        <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.districtName || detailData.district_name || '-'}</span>
+                                                    </div>
+                                                </div>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                    <div style={{ width: '20px', display: 'flex', justifyContent: 'center', color: '#64748b' }}><i className="fas fa-map-marker-alt"></i></div>
+                                                    <div style={{ display: 'flex', flexGrow: 1, justifyContent: 'space-between' }}>
+                                                        <span style={{ color: '#64748b' }}>Desa/Kelurahan:</span>
+                                                        <span style={{ fontWeight: 600, color: '#1e293b' }}>{detailData.subdistrictName || detailData.subdistrict_name || '-'}</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Row 2: Description & Specifications */}
+                                {detailData.description && (
+                                    <div style={{ background: '#ffffff', borderRadius: '12px', padding: '16px', border: '1px solid #e2e8f0', borderLeft: '4px solid #0ea5e9', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+                                        <h6 style={{ color: '#0f172a', fontSize: '12px', fontWeight: 700, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            <i className="fas fa-file-alt text-primary"></i>
+                                            <span>DESKRIPSI & SPESIFIKASI TAMBAHAN</span>
+                                        </h6>
+                                        <div style={{ fontSize: '13px', color: '#334155', whiteSpace: 'pre-wrap', lineHeight: '1.5' }}>
+                                            {parsed.text || detailData.description}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Row 3: Sibling Leaves List (Jika > 1 daun) */}
+                                {siblingLeaves.length > 1 ? (
+                                    <div style={{ background: '#ffffff', borderRadius: '12px', padding: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
+                                        <h6 style={{ color: '#0f172a', fontSize: '13px', fontWeight: 700, marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                            <i className="fas fa-layer-group text-primary" style={{ fontSize: '16px' }}></i>
+                                            <span>Daftar Konfigurasi Daun Rambu ({siblingLeaves.length} Daun)</span>
+                                        </h6>
+                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                                            {siblingLeaves.map((leaf, index) => (
+                                                <div key={index} style={{
+                                                    background: leaf.isPrimary ? 'rgba(14, 165, 233, 0.03)' : '#f8fafc',
+                                                    border: leaf.isPrimary ? '1px solid rgba(14, 165, 233, 0.2)' : '1px solid #e2e8f0',
+                                                    borderRadius: '10px',
+                                                    padding: '12px',
+                                                    transition: 'all 0.2s',
+                                                    boxShadow: '0 2px 4px rgba(0,0,0,0.01)'
+                                                }}
+                                                onMouseOver={(e) => {
+                                                    e.currentTarget.style.borderColor = '#0ea5e9';
+                                                    e.currentTarget.style.boxShadow = '0 4px 6px rgba(0,0,0,0.05)';
+                                                }}
+                                                onMouseOut={(e) => {
+                                                    e.currentTarget.style.borderColor = leaf.isPrimary ? 'rgba(14, 165, 233, 0.2)' : '#e2e8f0';
+                                                    e.currentTarget.style.boxShadow = '0 2px 4px rgba(0,0,0,0.01)';
+                                                }}
+                                                >
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                                        <span style={{
+                                                            fontSize: '10px',
+                                                            fontWeight: 800,
+                                                            padding: '2px 8px',
+                                                            borderRadius: '5px',
+                                                            background: leaf.isPrimary ? '#0ea5e9' : '#64748b',
+                                                            color: '#ffffff',
+                                                            textTransform: 'uppercase'
+                                                        }}>
+                                                            Daun {index + 1} {leaf.isPrimary ? '(Utama)' : ''}
+                                                        </span>
+                                                    </div>
+                                                    <div style={{ fontSize: '13px', color: '#0f172a', fontWeight: 700, marginBottom: '4px' }}>
+                                                        {leaf.categoryName}
+                                                    </div>
+                                                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                        <span style={{ fontWeight: 600 }}>Bahaya:</span> {leaf.disasterTypeName}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    /* Jika model menunjukkan daun > 1 (e.g. daun 2, daun 3) tetapi siblingLeaves.length hanya 1, tampilkan placeholder petunjuk konfigurasi */
+                                    (detailData.model || '').toLowerCase().includes('daun') && 
+                                    !((detailData.model || '').toLowerCase().includes('daun 1')) && (
+                                        <div style={{ background: '#fffbeb', borderRadius: '12px', padding: '16px', border: '1px solid #fef3c7', display: 'flex', gap: '12px', alignItems: 'center' }}>
+                                            <i className="fas fa-exclamation-triangle text-warning" style={{ fontSize: '20px' }}></i>
+                                            <div style={{ fontSize: '12px', color: '#92400e' }}>
+                                                <strong style={{ display: 'block', marginBottom: '2px' }}>Info Daun Rambu</strong>
+                                                Model rambu ini adalah <strong>{detailData.model}</strong>, namun konfigurasi daun tambahan belum diisi pada spesifikasi rambu ini.
+                                            </div>
+                                        </div>
+                                    )
+                                )}
+                            </div>
+                        );
+                    })() : (
+                        <div className="text-center py-4 text-muted">Data tidak ditemukan.</div>
+                    )}
+                </ModalBody>
+            </Modal>
         </div>
 
     );

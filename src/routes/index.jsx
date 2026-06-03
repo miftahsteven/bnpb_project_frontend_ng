@@ -9,6 +9,7 @@ import ForgetPwd from "../pages/Authentication/ForgetPassword";
 import ListRambu from "../pages/Rambu/ListRambu";
 import ListArchived from "../pages/Rambu/ListArchived";
 import ListUser from "../pages/User/ListUser";
+import ListLaporan from "../pages/Laporan/ListLaporan";
 
 //FULL MAP
 import FullMap from "../pages/Full-Map/index";
@@ -28,6 +29,7 @@ const authProtectedRoutes = [
   { path: "/list-rambu", component: <ListRambu /> },
   { path: "/list-archived", component: <ListArchived /> },
   { path: "/list-user", component: <ListUser /> },
+  { path: "/list-laporan", component: <ListLaporan /> },
   { path: "/profile", component: <UserProfile /> },
   { path: "/dashboard-fullmap", component: <FullMap /> },
   { path: "/simulasi", component: <Simulation /> },
